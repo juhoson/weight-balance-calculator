@@ -31,6 +31,7 @@ import { cachedTileLayer } from '../../lib/tileCache';
 import { relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, trafficNear } from '../../lib/traffic';
 import { departureClimb, departureClimbLabel, DEPARTURE_TURN_FT } from '../../lib/departure';
 import Hud from './Hud';
+import Attitude, { attitudeScale } from './Attitude';
 import { nextBearing, TRACK_UP_AT, trackUpFrame } from '../../lib/trackUp';
 import { bankFor, nextTurn, pathAngle, type TurnState } from '../../lib/hud';
 import { type AirportLayout, keepLoadingLayouts } from '../../lib/airportLayout';
@@ -238,6 +239,26 @@ interface GoAroundCircuit {
   /** Standard height above the field (none is published in openAIP), as an altitude. */
   circuitFt: number;
   points: ArrivalPoint[];
+}
+
+type HudMode = 'off' | 'map' | 'inset';
+const HUD_MODE_KEY = 'nav.hudMode';
+
+/** The HUD's mode, remembered: off → on the map → horizon inset → off. (The old on/off switch counts as on the map.) */
+function useHudMode(): [HudMode, () => void] {
+  const [mode, setMode] = React.useState<HudMode>(() => {
+    try {
+      const v = localStorage.getItem(HUD_MODE_KEY);
+      if (v === 'off' || v === 'map' || v === 'inset') return v;
+      return localStorage.getItem(SHOW_HUD_KEY) === 'yes' ? 'map' : 'off';
+    } catch { return 'off'; }
+  });
+  const cycle = () => setMode(m => {
+    const next: HudMode = m === 'off' ? 'map' : m === 'map' ? 'inset' : 'off';
+    try { localStorage.setItem(HUD_MODE_KEY, next); } catch { /* private mode */ }
+    return next;
+  });
+  return [mode, cycle];
 }
 
 function useShown(key: string, initial: boolean): [boolean, () => void] {
@@ -692,13 +713,18 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }, [routeObstacles, showObstacle, obstacleData]);
   // Other traffic (ADS-B, online only), asked every few seconds around the aircraft.
   const [showTraffic, toggleTraffic] = useShown(SHOW_TRAFFIC_KEY, true);
-  const [showHud, toggleHud] = useShown(SHOW_HUD_KEY, false);
+  // The HUD: off, on the map round the aircraft, or as a horizon inset (which can swap with the map).
+  const [hudMode, cycleHud] = useHudMode();
+  const [swapped, setSwapped] = React.useState(false);
+  const horizonMain = hudMode === 'inset' && swapped;
   const [trackUp, toggleTrackUp] = useShown(TRACK_UP_KEY, true);
   const [showProfile, toggleProfile] = useShown(SHOW_PROFILE_KEY, true);
   const profileFits = !!profile && profile.legs.length > 0 && !!frameSize && frameSize.w >= PROFILE_MIN_W && frameSize.h >= PROFILE_MIN_H;
   const strip = profileFits && showProfile && !!started ? PROFILE_H + 12 : 0;
+  /** The horizon inset's (or, swapped, the small map's) width. */
+  const insetW = Math.round(Math.max(150, Math.min(280, (frameSize?.w ?? 360) * 0.42)));
   // Turned while following the aircraft; looking round (a drag) shows north up until Centre.
-  const rotated = trackUp && follow && !!started && !!frameSize;
+  const rotated = trackUp && follow && !!started && !!frameSize && !horizonMain;
   const bearingRef = React.useRef(0);
   const bearing = React.useMemo(() => {
     bearingRef.current = rotated ? nextBearing(bearingRef.current, fix?.trackDeg ?? null) : 0;
@@ -718,7 +744,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     else { map.dragging.enable(); map.doubleClickZoom.enable(); opts.touchZoom = true; opts.scrollWheelZoom = true; }
     map.invalidateSize({ pan: false });
     if (fix) map.panTo([fix.lat, fix.lon], { animate: false });
-  }, [rotated, box?.size, mapGen]);
+  }, [rotated, box?.size, mapGen, horizonMain]);
   const press = React.useRef<{ x: number; y: number; id: number } | null>(null);
   // The turn rate from the track as the fixes come, for the HUD's bank.
   const turn = React.useRef<TurnState | null>(null);
@@ -1562,21 +1588,47 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         <div ref={container} aria-label="Navigation map"
           // The class list stays as written: Leaflet adds its own to it (track-up's is set below, not here).
           className="route-map absolute"
-          style={box
-            ? { left: box.left, top: box.top, width: box.size, height: box.size, transform: `rotate(${-bearing}deg)`, transition: 'transform 0.6s linear',
-              ['--nav-bearing' as string]: `${bearing}deg` }
-            : { left: 0, top: 0, right: 0, bottom: 0 }}/>
-        <div ref={chrome} className="nav-map-chrome leaflet-touch pointer-events-none absolute inset-x-0 top-0 z-[950]" style={{ bottom: strip }}/>
+          style={horizonMain
+            ? { left: 8, bottom: strip + 8, width: insetW, height: insetW, zIndex: 965, borderRadius: 10, border: '2px solid #0f172a', boxShadow: '0 8px 20px rgba(0,0,0,.45)' }
+            : box
+              ? { left: box.left, top: box.top, width: box.size, height: box.size, transform: `rotate(${-bearing}deg)`, transition: 'transform 0.6s linear',
+                ['--nav-bearing' as string]: `${bearing}deg` }
+              : { left: 0, top: 0, right: 0, bottom: 0 }}/>
+        <div ref={chrome} className={`nav-map-chrome leaflet-touch pointer-events-none absolute inset-x-0 top-0 z-[950] ${horizonMain ? 'invisible' : ''}`} style={{ bottom: strip }}/>
         {strip > 0 && profile && (
           <div className="dark pointer-events-none absolute inset-x-2 bottom-2 z-[960] rounded-lg bg-slate-950/70 px-1 pt-1 text-foreground shadow-lg backdrop-blur-[1px]"
             data-testid="nav-profile">
             <RouteProfileChart {...profile} compact={{ height: PROFILE_H - 4 }} aircraft={profileAt}/>
           </div>
         )}
-        {showHud && started && fix && (
+        {hudMode === 'map' && started && fix && (
           <Hud speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
             bankDeg={bankFor(turnDps, fix.speedKt)} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} centred={follow} atY={box ? trackUpAt : 0.5}/>
         )}
+        {/* The horizon: a window in the lower left, or (swapped) the whole view with the map in the window. */}
+        {hudMode === 'inset' && started && fix && (() => {
+          const attitude = (scale: number) => (
+            <Attitude speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
+              bankDeg={bankFor(turnDps, fix.speedKt)} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}/>
+          );
+          return horizonMain ? (
+            <>
+              <div className="absolute inset-x-0 top-0 z-[940]" style={{ bottom: strip }}>
+                {attitude(attitudeScale(frameSize?.w ?? 360, (frameSize?.h ?? 600) - strip, 0.8, 1.8))}
+              </div>
+              <button type="button" aria-label="Map: make it the main view" title="Make the map the main view"
+                className="absolute left-2 z-[970] rounded-[10px]" style={{ bottom: strip + 8, width: insetW, height: insetW }}
+                onClick={() => setSwapped(false)}/>
+            </>
+          ) : (
+            <button type="button" aria-label="Horizon: make it the main view" title="Make the horizon the main view"
+              className="absolute left-2 z-[965] overflow-hidden rounded-[10px] border-2 border-slate-900 shadow-xl"
+              style={{ bottom: strip + 8, width: insetW, height: Math.round(insetW * 0.9) }}
+              onClick={() => setSwapped(true)}>
+              {attitude(attitudeScale(insetW, insetW * 0.9, 0.3, 1))}
+            </button>
+          );
+        })()}
         <div className="pointer-events-none absolute left-2 top-2 z-[1000] flex flex-col gap-1 text-xs">
           <span className="rounded bg-slate-900/80 px-1.5 py-0.5 font-semibold text-slate-100">VFR navigation aid · beta</span>
           {offline && (
@@ -1641,10 +1693,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${voiceOn ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
             VOX
           </button>
-          <button type="button" aria-pressed={showHud} onClick={toggleHud}
-            title="HUD: speed and altitude tapes, bank and horizon round the aircraft (worked out from the GPS: no gyro)"
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${showHud ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            HUD
+          <button type="button" aria-pressed={hudMode !== 'off'} onClick={() => { cycleHud(); setSwapped(false); }}
+            aria-label={`HUD: ${hudMode === 'off' ? 'off' : hudMode === 'map' ? 'on the map' : 'horizon inset'}`}
+            title="HUD: speed and altitude tapes, bank and horizon (worked out from the GPS: no gyro). Tap for off → on the map → horizon inset; tap the inset to swap it with the map."
+            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${hudMode !== 'off' ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
+            {hudMode === 'inset' ? 'HUD ▣' : 'HUD'}
           </button>
         </div>
         {!follow && fix && (

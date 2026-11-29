@@ -13,7 +13,15 @@ interface HudProps {
   centred: boolean;
   /** Where the aircraft is, as a share of the height from the top (track-up puts it low). */
   atY?: number;
+  /** Drawn this much bigger or smaller (the horizon inset is small, the full horizon view larger). */
+  scale?: number;
 }
+
+/** The HUD's size at scale 1, px: for fitting it into a box. */
+export const HUD_SIZE = { w: 2 * (92 + 58) + 4, h: 210 + 60 };
+/** The horizon line moves this many px per degree of flight path (at scale 1), up to PITCH_MAX_PX. */
+export const PITCH_PX_PER_DEG = 6;
+export const PITCH_MAX_PX = 40;
 
 const pad3 = (n: number) => String(Math.round(((n % 360) + 360) % 360)).padStart(3, '0');
 const TAPE_W = 58, TAPE_H = 210;
@@ -76,15 +84,15 @@ const Tape: React.FC<{
  * around it, all see-through so the map stays readable. Everything comes from the GPS: ground speed,
  * GPS altitude, and a bank and flight path worked out from the turn and the climb (no gyro).
  */
-const Hud: React.FC<HudProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, pathDeg, centred, atY = 0.5 }) => {
+const Hud: React.FC<HudProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, pathDeg, centred, atY = 0.5, scale = 1 }) => {
   const w = 2 * (TAPE_GAP + TAPE_W) + 4, h = TAPE_H + 60;
   const vs = vsFpm ?? 0;
   // The climb bar beside the altitude tape: ±1,000 ft/min to its ends.
   const vsPx = Math.max(-1, Math.min(1, vs / 1000)) * (TAPE_H / 2 - 10);
-  const pitchPx = Math.max(-40, Math.min(40, pathDeg * DEG_PX));
+  const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * DEG_PX));
   return (
     <div className="pointer-events-none absolute inset-0 z-[900]" aria-hidden="true" data-testid="hud">
-      <svg width={w} height={h} viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} className="absolute left-1/2 overflow-visible"
+      <svg width={w * scale} height={h * scale} viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} className="absolute left-1/2 overflow-visible"
         style={{ top: `${atY * 100}%`, transform: 'translate(-50%, -50%)', filter: 'drop-shadow(0 0 1.5px rgba(2,6,23,.9))' }}>
         {centred && (
           <g>

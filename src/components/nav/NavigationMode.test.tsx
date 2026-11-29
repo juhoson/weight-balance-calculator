@@ -468,3 +468,23 @@ test('in flight: fuel against the reserve, and the arrival QNH on the way down',
   fireEvent.click(within(qnh).getByRole('button', { name: 'Set' }));
   expect(screen.queryByRole('status', { name: 'Set QNH' })).toBeNull();
 });
+
+test('the HUD: off, on the map, or a horizon inset that swaps places with the map', async () => {
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+  await screen.findByText('DEMO FLIGHT (4× speed)');
+  fireEvent.click(screen.getByRole('button', { name: 'HUD: off' }));
+  expect(screen.getByTestId('hud')).toBeInTheDocument();
+  expect(screen.queryByTestId('attitude')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'HUD: on the map' }));
+  expect(screen.getByTestId('attitude')).toBeInTheDocument();
+  // Tapped, the horizon is the main view and the map the small window; tapped again, back.
+  fireEvent.click(screen.getByRole('button', { name: 'Horizon: make it the main view' }));
+  expect(screen.getByLabelText('Navigation map').style.zIndex).toBe('965');
+  fireEvent.click(screen.getByRole('button', { name: 'Map: make it the main view' }));
+  expect(screen.getByLabelText('Navigation map').style.zIndex).toBe('');
+  expect(localStorage.getItem('nav.hudMode')).toBe('inset');
+  fireEvent.click(screen.getByRole('button', { name: 'HUD: horizon inset' }));
+  expect(screen.queryByTestId('attitude')).toBeNull();
+  expect(screen.queryByTestId('hud')).toBeNull();
+});
