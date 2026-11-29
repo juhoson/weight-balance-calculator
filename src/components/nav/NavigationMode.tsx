@@ -37,6 +37,8 @@ import { type AirportLayout, keepLoadingLayouts } from '../../lib/airportLayout'
 import { addLayoutPanes, drawAirportLayouts } from './airportLayer';
 import { loadAerodrome, useArrivalPlan } from '../../lib/useArrivalPlan';
 import { type FiledPlan, loadFiledPlan, storeFiledPlan } from '../../lib/icaoFlightPlan';
+import { type Clip, clockClip, digitClips, hush, inMinutesClip, say, unlockVoice } from '../../lib/voice';
+import { callDue, daylightWarning, floorAhead, type FuelPlan, FUEL_WARN_MIN, fuelState, PUMP_OFF_AFTER_MS, QNH_NM, tankSwitchDue } from '../../lib/flightWarnings';
 import { type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
 import { type ArrivalPoint, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
 import RouteProfileChart from '../route/RouteProfileChart';
@@ -74,6 +76,8 @@ export interface NavigationModeProps {
   profile?: NavProfile | null;
   /** The landing runway the pilot picked while planning; null: into the wind. */
   landingRunway?: string | null;
+  /** Fuel on board at start, its flow at the planned power, the reserve and taxi fuel: for the fuel warnings. */
+  fuel?: FuelPlan | null;
   onClose: () => void;
 }
 
@@ -109,6 +113,7 @@ const SHOW_HUD_KEY = 'nav.showHud';
 const SHOW_PROFILE_KEY = 'nav.showProfile';
 const TRACK_UP_KEY = 'nav.trackUp';
 const SHOW_TRAFFIC_KEY = 'nav.showTraffic';
+const VOICE_KEY = 'nav.voice';
 /** The trend line's ticks: where the aircraft will be in this many minutes. */
 const TREND_MINUTES = [1, 2, 3];
 /** Not drawn slower than this (taxiing, or standing). */
@@ -264,7 +269,7 @@ function useGlideRatio(): [number, (n: number) => void] {
  * nearest airfields. Situational awareness only.
  */
 const NavigationMode: React.FC<NavigationModeProps> = ({
-  trip, airspaces, airspacesFetchedAt = null, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, climb = null, approachKt = null, signedIn = false, resumed, profile = null, landingRunway = null, onClose,
+  trip, airspaces, airspacesFetchedAt = null, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, climb = null, approachKt = null, signedIn = false, resumed, profile = null, landingRunway = null, fuel = null, onClose,
 }) => {
   const { user } = useAuth();
   const termsAccepted = !!user && ((user.navTermsVersion ?? 0) >= NAV_TERMS_VERSION || acceptedHere(user.id));
@@ -837,6 +842,33 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     : directTo ? nextAirspace(crossingsAlong([{ code: 'here', lat: fix.lat, lon: fix.lon }, directTo], airspacesNow), 0, fix.altFt, insideIds)
       : ahead10 ? nextAirspace(crossingsAlong(ahead10, airspacesNow), 0, fix.altFt, insideIds)
         : leg ? nextAirspace(routeCrossings, leg.alongNm, fix.altFt, insideIds) : null;
+  // Climbing into the airspace above, and the call due before the next controlled airspace.
+  const floor = fix && here ? floorAhead(here.above, fix.altFt, fix.vsFpm) : null;
+  const callMin = fix ? callDue(next, fix.speedKt) : null;
+  const callId = callMin != null && next ? next.airspace.id : null;
+  const [calledId, setCalledId] = React.useState<string | null>(null);
+  React.useEffect(() => { if (!callId) setCalledId(null); }, [callId]);
+  // To the arrival along the route: the fuel there, and whether it's before the end of daylight.
+  const flownNm = React.useMemo(() => routeLengthNm(flown), [flown]);
+  const toGoNm = leg ? Math.max(0, flownNm - leg.alongNm) : null;
+  const fuelNow = fix && fuel ? fuelState(fuel, blockLog.takeoffAt, fix.at, toGoNm, fix.speedKt) : null;
+  const fuelLow = !!fuelNow && !!fuel && (fuelNow.minutesToReserve <= FUEL_WARN_MIN
+    || (fuelNow.atDestinationL != null && fuelNow.atDestinationL < fuel.reserveLiters));
+  const etaAt = fix && toGoNm != null && fix.speedKt != null && fix.speedKt > 30 ? fix.at + (toGoNm / fix.speedKt) * 3_600_000 : null;
+  const daylight = fix ? daylightWarning(fix.at, etaAt, trip ? trip.arrival : fix) : null;
+  const [daylightSeen, setDaylightSeen] = React.useState<string | null>(null);
+  // Descending to the arrival: its QNH from the METAR, to set.
+  const arrivalMetar = trip?.points?.find(p => p.role === 'ARRIVAL')?.metar ?? null;
+  const qnhDue = !!fix && !!trip && arrivalMetar?.qnhHpa != null && (fix.vsFpm ?? 0) < -300
+    && distanceNm(fix.lat, fix.lon, trip.arrival.lat, trip.arrival.lon) <= QNH_NM;
+  const [qnhSet, setQnhSet] = React.useState(false);
+  // One tank at a time: switched every half hour on a flight of an hour or more.
+  const [tankSwitchedAt, setTankSwitchedAt] = React.useState<number | null>(null);
+  const toGoMinutes = etaAt != null && fix ? (etaAt - fix.at) / 60_000 : null;
+  const switchTanks = !!fuel?.switchTanks && !!fix && tankSwitchDue(blockLog.takeoffAt, tankSwitchedAt, fix.at, toGoMinutes);
+  // The DA40: the pump on for the switch, then off again a minute and a half later.
+  const [pumpOn, setPumpOn] = React.useState(false);
+  const pumpOffDue = pumpOn && !!fix && tankSwitchedAt != null && fix.at - tankSwitchedAt >= PUMP_OFF_AFTER_MS;
   const nearestStill = React.useMemo(() => (fix ? nearestAirfields(airfields, fix, fix.altFt, ratio, 8) : []), [fix, airfields, ratio]);
   const groundFt = nearestStill[0]?.airport.elevationFt ?? null;
   // A go-around (or a touch and go) noticed from the GPS: the circuit to fly, its side and height.
@@ -973,7 +1005,39 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   };
 
   /** Starts, the terms accepted first: saved to the account, and on this device in case there's no connection. */
+  // Spoken warnings: each said once when it appears (again if it goes and comes back).
+  const [voiceOn, toggleVoice] = useShown(VOICE_KEY, true);
+  const spoken: Array<{ key: string; message: Clip[] }> = [];
+  if (conflict) spoken.push({ key: 'traffic', message: ['traffic', clockClip(conflict.clock)] });
+  if (terrainNow) spoken.push({ key: `terrain:${terrainNow.kind}`, message: [terrainNow.kind === 'ahead' ? 'terrain-ahead' : 'too-low'] });
+  if (ahead) spoken.push({ key: `obstacle:${ahead.name}:${ahead.topFt}`, message: ['obstacle-ahead'] });
+  if (restricted && restricted.airspace.id !== permittedId) {
+    const kind: Clip = restricted.prohibited ? 'prohibited-ahead' : restricted.airspace.type === 'D' ? 'danger-ahead' : 'restricted-ahead';
+    spoken.push({ key: `restricted:${restricted.airspace.id}`,
+      message: restricted.prohibited ? [kind] : [kind, inMinutesClip(restricted.minutes), 'get-permission'] });
+  }
+  if (floor) spoken.push({ key: `floor:${floor.airspace.id}`, message: ['level-off'] });
+  if (callMin != null && next && next.airspace.id !== calledId) spoken.push({ key: `call:${next.airspace.id}`, message: ['call-now', inMinutesClip(callMin)] });
+  if (fuelLow && fuelNow) spoken.push({ key: `fuel:${fuelNow.minutesToReserve <= FUEL_WARN_MIN ? 'reserve' : 'destination'}`,
+    message: [fuelNow.minutesToReserve <= FUEL_WARN_MIN ? 'fuel-reserve' : 'fuel-destination'] });
+  if (switchTanks) spoken.push({ key: `tanks:${tankSwitchedAt ?? 0}`, message: [fuel?.pumpForSwitch ? 'pump-on-switch-tanks' : 'switch-tanks'] });
+  if (pumpOffDue) spoken.push({ key: `pump:${tankSwitchedAt ?? 0}`, message: ['pump-off'] });
+  if (daylight && daylight.kind !== daylightSeen) spoken.push({ key: `daylight:${daylight.kind}`, message: [daylight.kind === 'late' ? 'daylight-late' : 'daylight-soon'] });
+  if (qnhDue && !qnhSet && arrivalMetar?.qnhHpa != null) spoken.push({ key: 'qnh', message: ['set-qnh', ...digitClips(arrivalMetar.qnhHpa)] });
+  if (filedPlan && (blockLog.phase === 'taxi-in' || blockLog.phase === 'on-block')) spoken.push({ key: 'close-flight-plan', message: ['close-flight-plan'] });
+  const spokenKeys = spoken.map(x => x.key).join('|');
+  const said = React.useRef<Set<string>>(new Set());
+  React.useEffect(() => {
+    const now = new Set(spoken.map(x => x.key));
+    if (voiceOn && started) spoken.filter(x => !said.current.has(x.key)).forEach(x => say(x.message));
+    said.current = now;
+  }, [spokenKeys, voiceOn, started]);
+  React.useEffect(() => { if (!voiceOn) hush(); }, [voiceOn]);
+  React.useEffect(() => () => hush(), []);
+
   const begin = (mode: 'gps' | 'demo') => {
+    // This tap lets the warnings be heard later.
+    unlockVoice();
     if (user && (user.navTermsVersion ?? 0) < NAV_TERMS_VERSION) {
       markAcceptedHere(user.id);
       acceptNavTerms(NAV_TERMS_VERSION).catch(() => undefined);
@@ -986,7 +1050,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       // A flight with a route carries on after a reload with what it loaded; without one it loads afresh.
       if (trip) {
         saveNavSession({
-          trip, airspaces, airspacesFetchedAt, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, airfields, nearVrps, climb,
+          trip, airspaces, airspacesFetchedAt, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, airfields, nearVrps, climb, fuel,
         });
       }
       fullScreen(true);
@@ -1212,6 +1276,71 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             </div>
           );
         })()}
+        {floor && (
+          <div role="alert" aria-label="Airspace above" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 text-white">
+            <TriangleAlert className="h-4 w-4 self-center"/>
+            <span className="font-bold">LEVEL OFF: {floor.airspace.name} from {floor.airspace.lower.label}</span>
+            <span className="text-sm">
+              {ft(floor.gapFt)} ft above you, climbing. {adviceFor(floor.airspace).severity === 'clearance' ? 'Clearance needed to enter.' : 'Permission needed to enter.'}
+            </span>
+          </div>
+        )}
+        {callMin != null && next && next.airspace.id !== calledId && (() => {
+          const f = contactFrequencies(next.airspace.frequencies)[0];
+          return (
+            <div role="alert" aria-label="Call now" className="order-2 flex flex-wrap items-center gap-x-2 gap-y-1 bg-sky-700 px-3 py-1.5 text-white">
+              <Radio className="h-4 w-4"/>
+              <span className="font-bold">CALL NOW{f ? <> <span className="tabular-nums">{frequencyText(f)}</span></> : ''}</span>
+              <span className="text-sm">you enter {next.airspace.name} in {Math.max(1, Math.round(callMin))} min</span>
+              <button type="button" className="ml-auto rounded bg-white px-2 py-0.5 text-xs font-semibold text-sky-800" onClick={() => setCalledId(next.airspace.id)}>Called</button>
+            </div>
+          );
+        })()}
+        {fuelLow && fuelNow && fuel && (
+          <div role="alert" aria-label="Fuel" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 text-white">
+            <TriangleAlert className="h-4 w-4 self-center"/>
+            <span className="font-bold">
+              {fuelNow.minutesToReserve <= FUEL_WARN_MIN
+                ? `FUEL: RESERVE IN ${Math.max(0, Math.round(fuelNow.minutesToReserve))} MIN`
+                : `FUEL: ${Math.max(0, Math.round(fuelNow.atDestinationL ?? 0))} L AT ${trip?.arrival.code ?? 'ARRIVAL'}`}
+            </span>
+            <span className="text-sm">
+              reserve {Math.round(fuel.reserveLiters)} L · about {Math.max(0, Math.round(fuelNow.remainingL))} L left at {Math.round(fuel.litersPerHour)} L/h from takeoff: check the gauges
+            </span>
+          </div>
+        )}
+        {switchTanks && fix && (
+          <div role="alert" aria-label="Switch tanks" className="order-2 flex flex-wrap items-center gap-x-2 bg-amber-600 px-3 py-1 text-sm text-white">
+            <span className="font-bold">{fuel?.pumpForSwitch ? 'FUEL PUMP ON → SWITCH TANKS' : 'SWITCH TANKS'}</span>
+            <span className="text-xs">{fuel?.pumpForSwitch ? 'every 30 min on a longer flight; check the fuel pressure' : 'every 30 min on a longer flight: check the fuel pump and pressure after'}</span>
+            <button type="button" className="ml-auto rounded bg-amber-800/60 px-2 py-0.5 text-xs font-semibold"
+              onClick={() => { setTankSwitchedAt(fix.at); setPumpOn(!!fuel?.pumpForSwitch); }}>Switched</button>
+          </div>
+        )}
+        {pumpOffDue && (
+          <div role="alert" aria-label="Fuel pump off" className="order-2 flex flex-wrap items-center gap-x-2 bg-amber-600 px-3 py-1 text-sm text-white">
+            <span className="font-bold">FUEL PUMP OFF</span>
+            <span className="text-xs">the fuel pressure steady on the new tank</span>
+            <button type="button" className="ml-auto rounded bg-amber-800/60 px-2 py-0.5 text-xs font-semibold" onClick={() => setPumpOn(false)}>Pump off</button>
+          </div>
+        )}
+        {daylight && daylight.kind !== daylightSeen && (
+          <div role="status" aria-label="Daylight" className="order-2 flex flex-wrap items-center gap-x-2 bg-amber-600 px-3 py-1 text-sm text-white">
+            <span className="font-semibold">
+              {daylight.kind === 'late'
+                ? `Landing after the end of daylight (${daylight.dusk.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} local)`
+                : `Daylight ends in ${Math.max(0, Math.round(daylight.minutesLeft))} min (${daylight.dusk.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} local)`}
+            </span>
+            <button type="button" className="ml-auto rounded bg-amber-800/60 px-2 py-0.5 text-xs font-semibold" onClick={() => setDaylightSeen(daylight.kind)}>OK</button>
+          </div>
+        )}
+        {qnhDue && !qnhSet && arrivalMetar && (
+          <div role="status" aria-label="Set QNH" className="order-2 flex flex-wrap items-center gap-x-2 bg-slate-700 px-3 py-1 text-sm">
+            <span className="font-bold tabular-nums">SET QNH {arrivalMetar.qnhHpa}</span>
+            <span className="text-xs text-slate-300">{arrivalMetar.station} METAR{arrivalMetar.observedAt ? ` ${new Date(arrivalMetar.observedAt).toISOString().slice(11, 16)}Z` : ''}</span>
+            <button type="button" className="ml-auto rounded bg-slate-600 px-2 py-0.5 text-xs font-semibold" onClick={() => setQnhSet(true)}>Set</button>
+          </div>
+        )}
         {terrainNow && (
           <div role="alert" aria-label="Terrain" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 font-semibold text-white">
             <TriangleAlert className="h-4 w-4 self-center"/>
@@ -1508,6 +1637,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               PRF
             </button>
           )}
+          <button type="button" aria-pressed={voiceOn} onClick={toggleVoice} title="Spoken warnings (traffic, terrain, airspace, fuel…)"
+            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${voiceOn ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
+            VOX
+          </button>
           <button type="button" aria-pressed={showHud} onClick={toggleHud}
             title="HUD: speed and altitude tapes, bank and horizon round the aircraft (worked out from the GPS: no gyro)"
             className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${showHud ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>

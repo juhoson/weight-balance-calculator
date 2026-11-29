@@ -444,3 +444,27 @@ test('exit flight from the debriefing pack saves the flight and leaves navigatio
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(saveTrack).toHaveBeenCalledTimes(1);
 });
+
+test('in flight: fuel against the reserve, and the arrival QNH on the way down', async () => {
+  localStorage.clear();
+  let tick: PositionCallback = () => undefined;
+  const watchPosition = jest.fn((ok: PositionCallback) => { tick = ok; return 1; });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch: jest.fn() } });
+  const withQnh = { ...trip, points: [{ role: 'ARRIVAL', airportCode: 'ESSB', alongTrackNm: 42, station: null, taf: null,
+    metar: { station: 'ESSB', raw: 'ESSB 281020Z 24008KT 9999 FEW030 05/01 Q1012', observedAt: '2026-11-28T10:20:00Z', qnhHpa: 1012 } }] } as unknown as RouteWeather;
+  await settled(<NavigationMode trip={withQnh} airspaces={[]} reportingPoints={[]} swedenControl={[]} bestGlideKt={73}
+    cruiseKt={110} cruiseAltFt={3500} signedIn onClose={jest.fn()}
+    fuel={{ liters: 30, litersPerHour: 30, reserveLiters: 22, taxiLiters: 4 }}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  await waitFor(() => expect(watchPosition).toHaveBeenCalled());
+  // 5 NM north of Bromma, 97 kt, coming down 600 m a minute.
+  const at = (i: number) => act(() => tick({ timestamp: 1_000_000 + i * 10_000,
+    coords: { latitude: 59.437 - i * 0.004, longitude: 17.94, altitude: 900 - i * 100, speed: 50, heading: 180, accuracy: 8 } } as GeolocationPosition));
+  for (let i = 0; i < 4; i++) at(i);
+  // 26 L after taxi against a 22 L reserve at 30 L/h: 8 minutes to the reserve.
+  expect(await screen.findByRole('alert', { name: 'Fuel' })).toHaveTextContent(/FUEL: RESERVE IN \d+ MIN/);
+  const qnh = await screen.findByRole('status', { name: 'Set QNH' });
+  expect(qnh).toHaveTextContent('SET QNH 1012');
+  fireEvent.click(within(qnh).getByRole('button', { name: 'Set' }));
+  expect(screen.queryByRole('status', { name: 'Set QNH' })).toBeNull();
+});

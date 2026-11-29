@@ -21,6 +21,8 @@ export interface NavSession {
   airfields?: AirportInfo[];
   /** The aircraft's climb, for the climb-out on the runway heading. */
   climb?: { fpm: number; kt: number } | null;
+  /** Fuel on board and its flow, for the fuel warnings. */
+  fuel?: import('./flightWarnings').FuelPlan | null;
   /** The reporting points near the route, once loaded. */
   nearVrps?: Array<{ name: string; lat: number; lon: number; compulsory: boolean }>;
 }
