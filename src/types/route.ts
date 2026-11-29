@@ -220,3 +220,25 @@ export interface PointInfo {
   airspaces: AirspaceView[];
   airports: Array<{ code: string; name: string; lat: number; lon: number; distanceNm: number; frequencies: Frequency[] }>;
 }
+
+/** LFV's Swedish VFR NOTAM bulletin, parsed by the backend. */
+export interface NotamBulletin {
+  issuedAt: string | null;
+  source: string;
+  notams: Notam[];
+}
+
+export interface Notam {
+  id: string;
+  section: 'AERODROME' | 'EN_ROUTE' | 'NAV_WARNING';
+  location: string | null;
+  locationName: string | null;
+  text: string;
+  from: string;
+  /** null: permanent. */
+  to: string | null;
+  toEstimated: boolean;
+  /** A temporary restricted, danger or prohibited area with its boundary ([lon, lat]). */
+  area: { type: 'R' | 'D' | 'P'; name: string; polygon: Array<[number, number]>; lower: AirspaceLimit; upper: AirspaceLimit } | null;
+  position: { lat: number; lon: number; radiusNm: number | null } | null;
+}

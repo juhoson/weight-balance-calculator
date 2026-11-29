@@ -17,7 +17,7 @@ import type {
   MemberView,
   PasswordLinkResponse,
 } from '../types/admin';
-import type { AerodromeInfo, AirportInfo, AirspaceView, MapArea, NearbyAirport, PointInfo, RouteWeather, SavedRoute, SharedRoute } from '../types/route';
+import type { AerodromeInfo, AirportInfo, NotamBulletin, AirspaceView, MapArea, NearbyAirport, PointInfo, RouteWeather, SavedRoute, SharedRoute } from '../types/route';
 import type { RouteAltitudes } from '../lib/route';
 import type { ClubName, MyClub } from '../types/profile';
 import type { ChangeView, ClubAircraft, EditPreviewResponse } from '../types/clubAircraft';
@@ -137,6 +137,11 @@ export async function fetchAirspacesAlong(points: Array<{ lat: number; lon: numb
   const out = Array.isArray(list) ? list.map(normalizeAirspace) : [];
   fetchedAt.set(out, date ?? Date.now());
   return out;
+}
+
+/** The Swedish VFR NOTAMs (LFV's bulletin, parsed; renewed every 30 minutes). Public. */
+export function fetchNotams(): Promise<NotamBulletin> {
+  return request<NotamBulletin>('/api/map/notams');
 }
 
 /** An aerodrome's circuits and visual reporting points. Public. */

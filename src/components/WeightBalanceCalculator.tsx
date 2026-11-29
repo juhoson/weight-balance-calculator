@@ -36,6 +36,8 @@ import AirspacePanel from './route/AirspacePanel';
 import { altitudeAlongPoints, checkCrossings, type Crossing, crossingsAlong, pointsOf, stillAirProfile } from '../lib/airspace';
 import { avoidOptions, type AvoidHandler, crossingContext, withEffects } from '../lib/avoidAirspace';
 import { useAirspaces } from '../lib/useAirspaces';
+import { notamAirspaces, useNotams } from '../lib/notams';
+import NotamPanel from './route/NotamPanel';
 import EnroutePanel from './route/EnroutePanel';
 import { swedenControlAlong } from '../lib/swedenControl';
 import {useAltitudeForecasts, useClimbRates, useCruiseAltitude, useEnrouteForecast, useForecastsAt, useSuggestMax, validAltitude, validRate} from '../lib/useEnrouteForecast';
@@ -47,6 +49,7 @@ import type {RouteWeather} from '../types/route';
 import {routeChain} from '../lib/routePoint';
 import BriefingButton from './briefing/BriefingDialog';
 import FlightPlanButton, {type FlightPlanDefaults} from './flightplan/FlightPlanDialog';
+import {feedsFromBothTanks, pumpForTankSwitch} from '../lib/flightWarnings';
 import type {BriefingData} from './briefing/BriefingPack';
 import {currentPosition, loadRoute, locationAlreadyAllowed, type PlannedRoute, type RouteAltitudes, saveRoute} from '../lib/route';
 import {airspacesFetchedAt, nearestAirports} from '../api/backend';
@@ -838,13 +841,21 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
 
   // Airspace along the route, checked against the planned climb, cruise and descent.
   const airspaces = useAirspaces(trip);
+  // NOTAMs (LFV's Swedish VFR bulletin): temporary restricted, danger and prohibited areas in force
+  // during the flight count as airspace like any other.
+  const notamBulletin = useNotams(!!trip);
+  const flightFrom = departureAt ? departureAt.getTime() : Math.floor(Date.now() / 300_000) * 300_000;
+  const flightTo = flightFrom + (Math.max(windMinutes, noWindMinutes) + 90) * 60_000;
+  const routeAirspaces = React.useMemo(
+    () => (airspaces.data ? [...airspaces.data, ...notamAirspaces(notamBulletin, flightFrom - 30 * 60_000, flightTo)] : null),
+    [airspaces.data, notamBulletin, flightFrom, flightTo]);
   // The runway to land on (into the wind unless the pilot picks one) and the way in to its threshold.
   const [landingChoice, setLandingChoice] = React.useState<{ code: string; runway: string } | null>(null);
   const chosenRunway = trip && landingChoice?.code === trip.arrival.code ? landingChoice.runway : null;
-  const { plan: arrivalPlan, options: landingOptions } = useArrivalPlan(trip, airspaces.data, chosenRunway);
+  const { plan: arrivalPlan, options: landingOptions } = useArrivalPlan(trip, routeAirspaces, chosenRunway);
   const crossings = React.useMemo(
-    () => (trip && airspaces.data ? crossingsAlong([trip.departure, ...(trip.waypoints ?? []), trip.arrival], airspaces.data) : null),
-    [trip, airspaces.data]);
+    () => (trip && routeAirspaces ? crossingsAlong([trip.departure, ...(trip.waypoints ?? []), trip.arrival], routeAirspaces) : null),
+    [trip, routeAirspaces]);
   /** The check at another cruise altitude: no wind, for comparing (going under or over an airspace). */
   const checkAt = React.useCallback((cruiseFt: number) => {
     if (!trip || !crossings) return [];
@@ -961,6 +972,18 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   const selectedMeta = catalog.meta[selectedAircraft];
   if (!aircraft) return null; // only for the render before the list effect picks another aircraft
   const verdict = results ? verdictOf(results) : null;
+  // Fuel on board, its flow at the planned power, the reserve and taxi fuel: for navigation mode's fuel warnings.
+  const navFuel = plannedAircraft && cruise ? {
+    liters: (() => {
+      const total = inputs.fuelAmount + (plannedAircraft.stations.fuel2 ? inputs.fuel2Amount || 0 : 0);
+      return inputs.fuelUnit === 'kg' ? total / plannedAircraft.stations.fuel.weightPerLiter : total;
+    })(),
+    litersPerHour: cruise.litersPerHour,
+    reserveLiters: plannedAircraft.performance.reserveFuel.recommendedLiters,
+    taxiLiters: plannedAircraft.performance.taxiFuel.liters,
+    switchTanks: !feedsFromBothTanks(metaNow?.code ?? selectedAircraft),
+    pumpForSwitch: pumpForTankSwitch(metaNow?.code ?? selectedAircraft),
+  } : null;
   // The ICAO flight plan's defaults: the route, times, fuel and people on board from the plan.
   const flightPlanDefaults: FlightPlanDefaults | null = (() => {
     if (!trip || trip.distanceNm <= 0 || !plannedAircraft || !cruise) return null;
@@ -1126,6 +1149,9 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
                 onHoldsChange={setHolds}
               />
             )}
+            {trip && notamBulletin && (
+              <NotamPanel bulletin={notamBulletin} trip={trip} from={flightFrom} to={flightTo}/>
+            )}
             {trip && (
               <AirspacePanel state={airspaces} checks={airspaceCheck?.checks ?? []} basis={airspaceCheck?.basis ?? ''} swedenControl={swedenControl} avoid={avoid}/>
             )}
@@ -1280,7 +1306,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
         <React.Suspense fallback={null}>
           <NavigationMode
             trip={hasRoute ? trip : null}
-            airspaces={airspaces.data}
+            airspaces={routeAirspaces}
             airspacesFetchedAt={airspacesFetchedAt(airspaces.data)}
             reportingPoints={weather.reportingPoints}
             swedenControl={swedenControl}
@@ -1291,6 +1317,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
             approachKt={perf?.approachSpeedNormal ? Math.round(perf.speedUnit === 'MPH' ? perf.approachSpeedNormal * MPH_TO_KT : perf.approachSpeedNormal) : null}
             signedIn={userId !== null}
             landingRunway={chosenRunway}
+            fuel={navFuel}
             profile={hasRoute && trip && windPlan?.ok ? {
               legs: windPlan.legs, altitudeFt, profile: windPlan.profile, airspaces: airspaceCheck?.checks, reported: reportedClouds,
               arrivalFt: trip.arrival.elevationFt ?? null, obstacles: routeObstacles, terrainProfile: routeTerrain,
