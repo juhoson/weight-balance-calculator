@@ -1,52 +1,62 @@
 # App Review: answers to "Guideline 2.1 – Information Needed"
 
 Paste the text between the lines into **App Store Connect → App Review Information → Notes**, fill
-in the two **TODO**s, attach the screen recording, and resubmit.
+in the demo account (two **TODO**s; the field takes 4,000 characters), attach the screen recording, and resubmit.
 
 ---
 
 1. SCREEN RECORDING
-Attached: a recording on a physical iPhone (latest iOS). It starts by launching the app and shows: accepting the safety notice; choosing an aircraft and entering the loading; planning a route with weather and airspace; the map planner; creating an account and signing in; navigation mode with the demo flight; ending the flight; and deleting the account (Profile → Delete account).
+Attached: build 21 on a physical iPad mini (A17 Pro), iPadOS 27.2.1. From launch: safety notice; aircraft and loading; VFR route with weather and airspace; creating an account/signing in; navigation mode with the demo flight; ending it; deleting the account.
 
 2. PURPOSE AND AUDIENCE
-Flight Planning Tool is for private pilots flying light aircraft under visual flight rules (VFR), especially club pilots in Sweden. Before a flight it does the weight and balance against the aircraft's CG envelope, plans the route with the weather (METAR/TAF and a forecast along the way), checks the airspace and obstacles on the way, prints a briefing pack and makes an ICAO flight plan to file. In flight, navigation mode is a moving map with the airspace the aircraft is in, the frequencies to call, the nearest airfields within glide and warnings (traffic, terrain, restricted areas, fuel). It replaces paper weight and balance sheets and several separate websites with one tool. It is a planning and situational-awareness aid, not certified navigation equipment, which the app states before navigation mode starts.
+For private pilots flying light aircraft under visual flight rules (VFR), especially club pilots in Sweden. Before flight: weight and balance, route, weather, airspace and obstacle checks, a printable briefing and an ICAO flight plan. In flight: a moving map with airspace, frequencies, nearby airfields and warnings (traffic, terrain, airspace, fuel). It replaces paper sheets and several websites. It is a planning and awareness aid, not certified navigation equipment, as stated before navigation mode starts.
 
 3. HOW TO USE IT
-- Planning works without an account: accept the safety notice, pick an aircraft (e.g. "Piper PA-28-161 (generic)"), enter the people and fuel, and enter a departure and arrival (e.g. ESOW and ESSB). Each step has a Next button at the bottom.
-- An account is needed for navigation mode and for saving routes and flights. Demo account: TODO email / TODO password.
-- Navigation mode: on the last step tap "Start navigation", accept the terms, and tap "Demo flight": it flies the route at 4× speed, so no real flight or location is needed.
-- Account deletion: Profile (the person icon at the top) → Delete account. It's also at https://www.flightplanningtool.com/delete-account.html.
+- Planning needs no account: accept the safety notice, pick an aircraft (e.g. "Piper PA-28-161 (generic)"), enter people and fuel, then a departure and arrival (e.g. ESOW, ESSB). Use Next between steps.
+- Or on the route map: tap an airport > "Depart from here", then another > "Add as destination". The suggested VFR route can be kept, flown direct or undone.
+- Navigation mode and saving need an account. Demo: TODO email / TODO password
+- Last step > "Start navigation" > accept > "Demo flight" (4x speed; no real flight needed).
+- Delete account: Profile > Delete account, or https://www.flightplanningtool.com/delete-account.html
 
 4. EXTERNAL SERVICES
-- Our own backend (Songer Consulting AB, hosted on Railway): accounts, saved routes and flights, and the data below.
-- Sign in with Apple and Google Sign-In (optional; email and password also work). Resend sends the sign-up and password emails.
-- aviationweather.gov (NOAA): METAR and TAF.
-- Open-Meteo: wind, cloud and temperature forecast along the route.
-- openAIP: airspace, airfields, reporting points.
-- OpenStreetMap (tiles, and runway/taxiway data through Overpass) and a self-hosted Protomaps base map built from OpenStreetMap data.
-- adsb.lol: nearby traffic from ADS-B (online only).
-- The Swedish AIP (LFV): IFR points, radio navaids, obstacles and NOTAMs.
-- Wikimedia Commons: aircraft photos, credited on each photo.
-- Anthropic (Claude), server side only: when a pilot adds an aircraft model the app doesn't know, it can suggest that model's standard weight and balance values. These are clearly marked "AI-suggested" and the pilot must check them against the aircraft's handbook. No personal data is sent.
-No payments, no in-app purchases, no advertising, no tracking.
+- Our backend (Songer Consulting AB, on Railway): accounts, saved data and the data below. Resend: emails.
+- Optional Sign in with Apple and Google; email/password also works.
+- NOAA aviationweather.gov: METAR/TAF. Open-Meteo: forecasts, elevation.
+- openAIP: airspace, airfields, reporting points, obstacles outside Sweden.
+- OpenStreetMap, Overpass, self-hosted Protomaps: maps, runways.
+- adsb.lol: nearby traffic. LFV/Swedish AIP: IFR points, navaids, obstacles, NOTAMs.
+- Wikimedia Commons: credited aircraft photos.
+- Anthropic (Claude), from our server: suggests standard values for unknown aircraft models, marked AI-suggested, for the pilot to check against the handbook. Only the model code and any aircraft name typed by the pilot are sent.
+- Umami: website statistics. The app loads its script, but it is set to count only www.flightplanningtool.com.
+No payments, in-app purchases, ads or cross-app tracking.
 
 5. REGIONAL DIFFERENCES
-The app works the same everywhere. Weather, maps, airspace and traffic cover the world. Some extra data is Swedish only, because it comes from the Swedish AIP: IFR points, radio navaids, the Sweden Control frequencies by sector, NOTAMs and the link to file a flight plan with LFV. Elsewhere these are simply absent. Obstacles come from the Swedish AIP in Sweden and from openAIP (OpenStreetMap, unofficial) elsewhere. The app is not offered in China mainland.
+Features are the same everywhere; data coverage varies. Sweden only: IFR points, navaids, Sweden Control sector frequencies, NOTAMs and the LFV filing link. Obstacles: Swedish AIP in Sweden; openAIP (unofficial, incomplete) elsewhere. Not offered in mainland China.
 
 6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
-The app gives pilots information to plan and fly; it does not provide air navigation services and makes no claim to be certified equipment (stated in the app and before navigation mode starts). All third-party data is used under its published licence or terms with the required attribution, shown in the app: OpenStreetMap (ODbL), openAIP (CC BY-NC 4.0), Open-Meteo (CC BY 4.0), adsb.lol (ODbL), NOAA (US public domain), Wikimedia Commons photos (each photo's own licence), the Swedish AIP (LFV). There is no user-generated content shown to other users: a pilot's routes and flights are private to their account (a route can be shared only as a private link the pilot sends).
+We provide pilot information, not air navigation services. Sources and licences: OpenStreetMap and adsb.lol (ODbL), openAIP (CC BY-NC 4.0), Open-Meteo (CC BY 4.0), NOAA (US public domain), Wikimedia Commons (per photo), Swedish AIP (LFV).
+No public feed or messaging. Pilots' own aircraft, routes and flights are private, but anyone with a route's share link can open that route. Club admins can enter shared aircraft details, visible to signed-in pilots who choose that club or aircraft; changes are logged and admins can remove aircraft.
 
 ---
 
-## Recording the screen (item 1)
+## Recording the screen (item 1): the iPad, over USB
 
-On the iPhone: Settings → Control Center → add **Screen Recording**. Swipe down, tap record, and in
-3 seconds do this, slowly (2–4 minutes in all):
+**Before:** install build **21** from TestFlight (open the app's page there and check the build number).
+Have a throwaway account's details ready, for creating and then deleting it. Turn on Do Not Disturb
+and keep the iPad unlocked. Delete and reinstall the app if the safety notice should be shown (that
+clears what is kept on the iPad). Don't show personal details or type a real password with the
+characters visible.
 
-1. Start the app from the home screen (it must begin with the launch).
+**Record:** on the Mac, QuickTime Player → File → New Movie Recording → the menu beside the record
+button → **Screen/Camera: the iPad**. Click record, then on the iPad, slowly (2–4 minutes in all):
+
+1. Start from the home screen and open the app (it must begin with the launch).
 2. Accept the safety notice; pick an aircraft; enter the pilot's weight and the fuel.
-3. Enter a route (ESOW → ESSB); show the weather card and the map; open the map planner, tap the map once (airspace + add waypoint), Done.
-4. Sign in: tap Sign in → Create an account (or sign in with the demo account), show it signed in.
-5. Last step → Start navigation → accept → **Demo flight**; let it fly for 20–30 s; tap End flight → Close.
-6. Profile → **Delete account** (with a throwaway account, not the demo one) → confirm.
-7. Stop the recording; in App Store Connect attach it (App Review Information → Attachment).
+3. On the route map, tap ESOW → **Depart from here**, then ESSB → **Add as destination**. Show the
+   suggested route, the weather and the height above ground.
+4. Create the throwaway account (or sign in to it) and show it signed in.
+5. Last step → **Start navigation** → accept, also the location request → **Demo flight**; let it fly
+   for 20–30 s; **End flight** → Close.
+6. Profile → **Delete account** (the throwaway one, never the demo account) → confirm.
+7. Stop the recording, save it, watch it through, then attach it in App Store Connect (App Review
+   Information → Attachment).

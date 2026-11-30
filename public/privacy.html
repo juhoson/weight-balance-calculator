@@ -17,7 +17,7 @@
 </head>
 <body>
   <h1>Privacy policy</h1>
-  <p class="muted">Flight Planning Tool: the website www.flightplanningtool.com and the iOS and Android apps. Last updated 27 November 2026.</p>
+  <p class="muted">Flight Planning Tool: the website www.flightplanningtool.com and the iOS and Android apps. Last updated 30 November 2026.</p>
 
   <p>Flight Planning Tool is provided by <strong>Songer Consulting AB</strong> (Sweden), which is responsible for the
     personal data described here. This page says what we collect, why, who else handles it, and how you remove it.</p>
@@ -36,6 +36,10 @@
       email, and we then receive an Apple relay address.</li>
     <li><strong>What you save</strong>: your aircraft and their weighing data, saved routes, club memberships, and
       the navigation mode's terms you accepted.</li>
+    <li><strong>Settings</strong>: your app settings, such as spoken warnings, so they follow your account.</li>
+    <li><strong>News by email</strong>: whether you said yes or no to news about Flight Planning Tool, and when. We only
+      send it if you say yes. You can change your mind at any time under <strong>Profile</strong>, or with the
+      unsubscribe link in each news email.</li>
   </ul>
 
   <h2>Location</h2>
@@ -44,20 +48,27 @@
     the area you are in (rounded to a few miles) is looked up; those lookups are not stored. The flight's track stays on
     your device unless you choose to save the flight to your account. We do not track your location in the background.</p>
 
-  <h2>Documents you upload</h2>
-  <p>When you add an aircraft from a weighing report, the document is sent to our AI provider (Anthropic) to read the
-    values, which you then check. It is not used to train AI models.</p>
+  <h2>AI suggestions</h2>
+  <p>When an aircraft model we have no standard values for is looked up as an aircraft is added or edited, our server
+    may ask our AI provider (Anthropic) to suggest them. We send the aircraft's model code and the aircraft name
+    entered, if any, so please don't put personal details in those fields. We don't send your account details. The
+    suggestions are marked as AI-suggested, for you to check against the aircraft's handbook, and are kept as the
+    standard values for that model. You can't upload documents such as weighing reports: you enter the values
+    yourself.</p>
 
   <h2>Usage statistics (website only)</h2>
   <p>The website counts page views and a few actions (such as opening the navigation mode) with Umami, a
-    privacy-friendly analytics service that uses no cookies and stores no IP addresses. The apps do not send usage statistics.</p>
+    privacy-friendly analytics service that uses no cookies and stores no IP addresses. The apps load
+    Umami's script too, so the device connects to Umami to fetch it, but the script is set to count only visits to
+    www.flightplanningtool.com, not use of the apps.</p>
 
   <h2>Who else handles the data</h2>
   <ul>
     <li>Railway: hosts our servers and database.</li>
     <li>Resend: delivers our emails.</li>
     <li>Google and Apple: sign-in, if you choose it.</li>
-    <li>Anthropic: reads uploaded weighing reports.</li>
+    <li>Anthropic: suggests standard values for aircraft models; receives the model code and any aircraft name entered.</li>
+    <li>Umami: counts website use; its script is also loaded by the apps (see above).</li>
     <li>Weather, elevation (Open-Meteo), airspace and map data providers: receive the areas and routes looked up, not who you are.</li>
     <li>adsb.lol: receives the area around the aircraft, through our server, to return the traffic there; not who you are.</li>
   </ul>

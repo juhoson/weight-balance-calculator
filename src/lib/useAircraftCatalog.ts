@@ -57,9 +57,13 @@ export function useAircraftCatalog(club: string | null = null): AircraftCatalog 
 
   React.useEffect(() => {
     if (previousUser.current !== userId) {
-      if (previousUser.current !== null) clearCachedCatalog(); // signed out or switched account
+      const signingIn = previousUser.current === null;
+      if (!signingIn) clearCachedCatalog(); // signed out or switched account
       previousUser.current = userId;
-      setCatalog(initial(userId, club));
+      const next = initial(userId, club);
+      // Signing in with nothing cached for the account: the public list stays until the account's has
+      // loaded. The few built-in types could lack the chosen aircraft, and another would be picked.
+      setCatalog(prev => (signingIn && next.source === 'builtin' ? { ...prev, loading: true, error: null } : next));
     }
     let cancelled = false;
     Promise.all([fetchAirframes(club), fetchGenericTypes()])

@@ -233,6 +233,9 @@ interface GoAroundCircuit {
   points: ArrivalPoint[];
 }
 
+/** The border round the small map (px). */
+const INSET_BORDER = 2;
+
 type HudMode = 'off' | 'map' | 'inset';
 const HUD_MODE_KEY = 'nav.hudMode';
 
@@ -428,6 +431,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
 
   // The demo flight: from standstill on the runway, climbing at Vy, cruising, descending at 500 ft/min
   // and down a 3.5° approach at the approach speed to a stop, the corners flown as standard-rate turns.
+  // Planned once, as it starts: the planner redrawing (a setting saved, new weather) doesn't start it again.
+  const canDemo = !!trip;
   React.useEffect(() => {
     if (started !== 'demo' || !trip) return;
     const cruise = cruiseKt > 40 ? cruiseKt : 100;
@@ -457,7 +462,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     tick();
     const id = setInterval(tick, 500);
     return () => clearInterval(id);
-  }, [started, cruiseKt, cruiseAltFt, trip, climb, approachKt]);
+  }, [started, canDemo]);
 
   // The map.
   const container = React.useRef<HTMLDivElement>(null);
@@ -739,7 +744,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   /** The horizon inset's (or, swapped, the small map's) width. */
   const insetW = Math.round(Math.max(150, Math.min(280, (frameSize?.w ?? 360) * 0.42)));
   // Turned while following the aircraft; looking round (a drag) shows north up until Centre.
-  const rotated = trackUp && follow && !!started && !!frameSize && !horizonMain;
+  const rotated = trackUp && follow && !!started && !!frameSize;
   const bearingRef = React.useRef(0);
   const bearing = React.useMemo(() => {
     bearingRef.current = rotated ? nextBearing(bearingRef.current, fix?.trackDeg ?? null) : 0;
@@ -747,7 +752,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }, [rotated, fix?.trackDeg]);
   // With the profile along the bottom, the aircraft sits low in what is left of the view above it.
   const trackUpAt = frameSize && strip ? (TRACK_UP_AT * (frameSize.h - strip)) / frameSize.h : TRACK_UP_AT;
-  const box = rotated && frameSize ? trackUpFrame(frameSize.w, frameSize.h, trackUpAt) : null;
+  // In the inset the same, in its own window (inside its border).
+  const insetInner = insetW - 2 * INSET_BORDER;
+  const box = !rotated || !frameSize ? null
+    : horizonMain ? trackUpFrame(insetInner, insetInner) : trackUpFrame(frameSize.w, frameSize.h, trackUpAt);
   // Turned, Leaflet would read a drag the wrong way round: it doesn't drag, a drag shows north up instead,
   // and pinches zoom about the aircraft.
   React.useEffect(() => {
@@ -1643,7 +1651,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       </aside>
 
       <div ref={frame} className="relative order-3 min-h-0 flex-1 overflow-hidden lg:landscape:order-1"
-        onPointerDownCapture={e => { press.current = rotated && e.isPrimary ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null; }}
+        onPointerDownCapture={e => { press.current = rotated && !horizonMain && e.isPrimary ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null; }}
         onPointerMoveCapture={e => {
           const p = press.current;
           if (!p || p.id !== e.pointerId) return;
@@ -1652,15 +1660,20 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         onPointerUpCapture={() => { press.current = null; }}
         // A second finger is a pinch, not a look round.
         onTouchStartCapture={e => { if (e.touches.length > 1) press.current = null; }}>
-        <div ref={container} aria-label="Navigation map"
-          // The class list stays as written: Leaflet adds its own to it (track-up's is set below, not here).
-          className="route-map absolute"
+        {/* The map's window: the whole view, or (swapped) the inset, which cuts off the turning square. */}
+        <div className="absolute"
           style={horizonMain
-            ? { left: 8, bottom: strip + 8, width: insetW, height: insetW, zIndex: 965, borderRadius: 10, border: '2px solid #0f172a', boxShadow: '0 8px 20px rgba(0,0,0,.45)' }
-            : box
+            ? { left: 8, bottom: strip + 8, width: insetW, height: insetW, zIndex: 965, overflow: 'hidden', boxSizing: 'border-box',
+              borderRadius: 10, border: `${INSET_BORDER}px solid #0f172a`, boxShadow: '0 8px 20px rgba(0,0,0,.45)' }
+            : { left: 0, top: 0, right: 0, bottom: 0 }}>
+          <div ref={container} aria-label="Navigation map"
+            // The class list stays as written: Leaflet adds its own to it (track-up's is set below, not here).
+            className="route-map absolute"
+            style={box
               ? { left: box.left, top: box.top, width: box.size, height: box.size, transform: `rotate(${-bearing}deg)`, transition: 'transform 0.6s linear',
                 ['--nav-bearing' as string]: `${bearing}deg` }
               : { left: 0, top: 0, right: 0, bottom: 0 }}/>
+        </div>
         <div ref={chrome} className={`nav-map-chrome leaflet-touch pointer-events-none absolute inset-x-0 top-0 z-[950] ${horizonMain ? 'invisible' : ''}`} style={{ bottom: strip }}/>
         {strip > 0 && profile && (
           <div className="dark pointer-events-none absolute inset-x-2 bottom-2 z-[960] rounded-lg bg-slate-950/70 px-1 pt-1 text-foreground shadow-lg backdrop-blur-[1px]"

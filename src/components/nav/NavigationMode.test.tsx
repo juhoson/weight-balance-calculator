@@ -517,11 +517,47 @@ test('the HUD: off, on the map, or a horizon inset that swaps places with the ma
   expect(screen.getByTestId('attitude')).toBeInTheDocument();
   // Tapped, the horizon is the main view and the map the small window; tapped again, back.
   fireEvent.click(screen.getByRole('button', { name: 'Horizon: make it the main view' }));
-  expect(screen.getByLabelText('Navigation map').style.zIndex).toBe('965');
+  expect(screen.getByLabelText('Navigation map').parentElement?.style.zIndex).toBe('965');
   fireEvent.click(screen.getByRole('button', { name: 'Map: make it the main view' }));
-  expect(screen.getByLabelText('Navigation map').style.zIndex).toBe('');
+  expect(screen.getByLabelText('Navigation map').parentElement?.style.zIndex).toBe('');
   expect(localStorage.getItem('nav.hudMode')).toBe('inset');
   fireEvent.click(screen.getByRole('button', { name: 'HUD: horizon inset' }));
   expect(screen.queryByTestId('attitude')).toBeNull();
   expect(screen.queryByTestId('hud')).toBeNull();
+});
+
+test('the demo flight carries on when the planner redraws (e.g. VOX saved with the account)', async () => {
+  const ui = () => (
+    <NavigationMode trip={{ ...trip }} airspaces={[ctr]} reportingPoints={[]} swedenControl={[]} bestGlideKt={73}
+      cruiseKt={110} cruiseAltFt={3500} climb={{ fpm: 600, kt: 75 }} onClose={jest.fn()}/>
+  );
+  const { rerender } = await settled(ui());
+  fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+  const speed = () => Number(screen.getByText('GS kt').nextSibling?.textContent);
+  await waitFor(() => expect(speed()).toBeGreaterThanOrEqual(10), { timeout: 4000 });
+  await act(async () => { rerender(ui()); });
+  expect(speed()).toBeGreaterThanOrEqual(10);
+});
+
+test('the map in the inset turns with the track too, and north up stays north up', async () => {
+  const w = window as unknown as { ResizeObserver?: unknown };
+  const before = w.ResizeObserver;
+  w.ResizeObserver = class { observe() { /* sizes are 0 here */ } disconnect() { /* nothing */ } };
+  try {
+    localStorage.setItem('nav.hudMode', 'inset');
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Horizon: make it the main view' }));
+    const map = screen.getByLabelText('Navigation map');
+    expect(map.style.transform).toMatch(/^rotate\(-?[1-9]/);
+    expect(map).toHaveClass('nav-track-up');
+    // The square that turns is bigger than its window, which cuts it off.
+    expect(map.parentElement).toHaveStyle({ overflow: 'hidden' });
+    expect(parseFloat(map.style.width)).toBeGreaterThan(parseFloat((map.parentElement as HTMLElement).style.width));
+    fireEvent.click(screen.getByRole('button', { name: 'TRK↑' }));
+    expect(map.style.transform).toBe('');
+    expect(map).not.toHaveClass('nav-track-up');
+  } finally {
+    w.ResizeObserver = before;
+  }
 });

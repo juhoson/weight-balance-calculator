@@ -74,6 +74,27 @@ it('reloads on sign-in with own and club aircraft, and forgets them on sign-out'
   expect(loadCachedCatalog(7)).toBeNull();
 });
 
+it('signing in keeps the list on screen until the account\'s has loaded, so the chosen aircraft is not swapped', async () => {
+  const c152 = genericFromBuiltin('TB9 (F-GKVK)');
+  c152.spec = { ...c152.spec, code: 'C152', name: 'Cessna 152' }; // not among the built-in types
+  mockedGenerics.mockResolvedValue([...generics(), c152]);
+  const seen: boolean[] = [];
+  const { result, rerender } = renderHook(() => {
+    const catalog = useAircraftCatalog();
+    seen.push(!!catalog.aircraft['C152 (generic)']);
+    return catalog;
+  });
+  await waitFor(() => expect(result.current.source).toBe('database'));
+  expect(result.current.aircraft['C152 (generic)']).toBeDefined();
+
+  seen.length = 0;
+  mockUser = { id: 7, email: 'p@example.com', displayName: 'Pilot' };
+  act(() => rerender());
+  await waitFor(() => expect(loadCachedCatalog(7)).not.toBeNull());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(seen).not.toContain(false);
+});
+
 it('reload() fetches again, e.g. after choosing club aircraft', async () => {
   mockUser = { id: 7, email: 'p@example.com', displayName: 'Pilot' };
   mockedGenerics.mockResolvedValue(generics());
