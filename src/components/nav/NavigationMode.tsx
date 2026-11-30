@@ -1,7 +1,7 @@
 import React from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Crosshair, Radio, TriangleAlert, X } from 'lucide-react';
+import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Plane, Play, Radio, Timer, TriangleAlert, X } from 'lucide-react';
 import {
   acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, BASEMAP_TILE_URL, fetchAirportsAlong, fetchAirspacesAlong, fetchMapArea,
   fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, type Traffic, type TrackPoint,
@@ -115,6 +115,7 @@ const SHOW_PROFILE_KEY = 'nav.showProfile';
 const TRACK_UP_KEY = 'nav.trackUp';
 const SHOW_TRAFFIC_KEY = 'nav.showTraffic';
 const VOICE_KEY = 'nav.voice';
+const STATUS_OPEN_KEY = 'nav.statusOpen';
 /** The trend line's ticks: where the aircraft will be in this many minutes. */
 const TREND_MINUTES = [1, 2, 3];
 /** Not drawn slower than this (taxiing, or standing). */
@@ -1077,6 +1078,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   /** Starts, the terms accepted first: saved to the account, and on this device in case there's no connection. */
   // Spoken warnings: each said once when it appears (again if it goes and comes back).
   const [voiceOn, toggleVoice] = useShown(VOICE_KEY, true);
+  // The corner status in words, or as icons: icons on a phone unless the pilot chose otherwise.
+  const [statusOpen, toggleStatusOpen] = useShown(STATUS_OPEN_KEY, typeof window === 'undefined' || window.innerWidth >= 640);
   const spoken: Array<{ key: string; message: Clip[] }> = [];
   if (conflict && showTrafficWarning) spoken.push({ key: 'traffic', message: ['traffic', clockClip(conflict.clock)] });
   if (terrainNow && showTerrain) spoken.push({ key: `terrain:${terrainNow.kind}`, message: [terrainNow.kind === 'ahead' ? 'terrain-ahead' : 'too-low'] });
@@ -1678,34 +1681,56 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             </button>
           );
         })()}
-        <div className="pointer-events-none absolute left-2 top-2 z-[1000] flex flex-col gap-1 text-xs">
-          <span className="rounded bg-slate-900/80 px-1.5 py-0.5 font-semibold text-slate-100">VFR navigation aid · beta</span>
-          {offline && (
-            <span className={`rounded px-1.5 py-0.5 font-semibold text-white ${offline.done < offline.total ? 'bg-slate-700' : offline.failed ? 'bg-amber-600' : 'bg-emerald-700'}`}>
-              {offline.done < offline.total
-                ? `Saving the map for offline… ${Math.round((offline.done / offline.total) * 100)}%`
-                : offline.failed
-                  ? `Map offline, ${offline.failed} tiles missing`
-                  : ownBasemap ? 'Map saved for offline' : 'Airspace saved for offline (base map needs a connection here)'}
-            </span>
-          )}
-          {showTraffic && started && (
-            <span className={`rounded px-1.5 py-0.5 font-semibold ${trafficFailed ? 'bg-slate-700 text-slate-300' : 'bg-slate-900/80 text-slate-100'}`}>
-              {trafficFailed ? 'Traffic: no connection' : trafficList == null ? 'Traffic: looking…'
-                : `Traffic: ${traffic.length} within ${TRAFFIC_RANGE_NM} NM (ADS-B only)`}
-            </span>
-          )}
-          {blockLog.offBlockAt != null && (
-            <span className="rounded bg-slate-900/80 px-1.5 py-0.5 font-semibold tabular-nums text-slate-100" data-testid="block-times">
-              Off block {utcTime(blockLog.offBlockAt)}
-              {blockLog.takeoffAt != null && ` · T/O ${utcTime(blockLog.takeoffAt)}`}
-              {blockLog.landingAt != null && ` · LDG ${utcTime(blockLog.landingAt)}${blockLog.landings > 1 ? ` (${blockLog.landings})` : ''}`}
-              {blockLog.onBlockAt != null && ` · On block ${utcTime(blockLog.onBlockAt)}`}
-            </span>
-          )}
-          {started === 'demo' && <span className="rounded bg-sky-600 px-1.5 py-0.5 font-semibold text-white">DEMO FLIGHT ({DEMO_SPEEDUP}× speed)</span>}
-          {fix?.accuracyM != null && fix.accuracyM > 50 && <span className="rounded bg-red-700 px-1.5 py-0.5 text-white">GPS ±{Math.round(fix.accuracyM)} m</span>}
-        </div>
+        {(() => {
+          // The status in the corner: icons with a short value, a tap for the words (kept small on a phone).
+          const chip = 'flex items-center gap-1 rounded px-1.5 py-0.5 font-semibold';
+          const icon = 'h-3.5 w-3.5 shrink-0';
+          const item = (key: string, cls: string, glyph: React.ReactNode, short: string, full: string, testId?: string) => (
+            statusOpen
+              ? <span key={key} className={`${chip} ${cls}`} data-testid={testId}>{full}</span>
+              : <span key={key} className={`${chip} ${cls} tabular-nums`} data-testid={testId} title={full} aria-label={full}>{glyph}{short}</span>
+          );
+          const items: React.ReactNode[] = [
+            item('beta', 'bg-slate-900/80 text-slate-100', <FlaskConical className={icon}/>, '', 'VFR navigation aid · beta'),
+          ];
+          if (offline) {
+            const saving = offline.done < offline.total;
+            const full = saving ? `Saving the map for offline… ${Math.round((offline.done / offline.total) * 100)}%`
+              : offline.failed ? `Map offline, ${offline.failed} tiles missing`
+                : ownBasemap ? 'Map saved for offline' : 'Airspace saved for offline (base map needs a connection here)';
+            items.push(item('offline', `text-white ${saving ? 'bg-slate-700' : offline.failed ? 'bg-amber-600' : 'bg-emerald-700'}`,
+              saving ? <CloudDownload className={icon}/> : offline.failed ? <CloudAlert className={icon}/> : <Cloud className={icon}/>,
+              saving ? `${Math.round((offline.done / offline.total) * 100)}%` : offline.failed ? `−${offline.failed}` : '', full));
+          }
+          if (showTraffic && started) {
+            items.push(item('traffic', trafficFailed ? 'bg-slate-700 text-slate-300' : 'bg-slate-900/80 text-slate-100',
+              trafficFailed ? <CloudOff className={icon}/> : <Plane className={icon}/>,
+              trafficFailed ? '' : trafficList == null ? '…' : String(traffic.length),
+              trafficFailed ? 'Traffic: no connection' : trafficList == null ? 'Traffic: looking…'
+                : `Traffic: ${traffic.length} within ${TRAFFIC_RANGE_NM} NM (ADS-B only)`));
+          }
+          if (blockLog.offBlockAt != null) {
+            const times: Array<[string, number | null]> = [['Off block', blockLog.offBlockAt], ['T/O', blockLog.takeoffAt],
+              ['LDG', blockLog.landingAt], ['On block', blockLog.onBlockAt]];
+            const known = times.filter((t): t is [string, number] => t[1] != null)
+              .map(([label, at]) => `${label} ${utcTime(at)}${label === 'LDG' && blockLog.landings > 1 ? ` (${blockLog.landings})` : ''}`);
+            items.push(item('block', 'bg-slate-900/80 text-slate-100 tabular-nums', <Timer className={icon}/>,
+              known[known.length - 1], known.join(' · '), 'block-times'));
+          }
+          if (started === 'demo') {
+            items.push(item('demo', 'bg-sky-600 text-white', <Play className={icon}/>, `${DEMO_SPEEDUP}×`, `DEMO FLIGHT (${DEMO_SPEEDUP}× speed)`));
+          }
+          return (
+            <div className="pointer-events-none absolute left-2 top-2 z-[1000] flex flex-col items-start gap-1 text-xs">
+              <button type="button" onClick={toggleStatusOpen} aria-expanded={statusOpen}
+                title={statusOpen ? 'Shorter: icons only' : 'Show the words'}
+                className="pointer-events-auto flex flex-col items-start gap-1 text-left">
+                {items}
+              </button>
+              {fix?.accuracyM != null && fix.accuracyM > 50 && <span className="rounded bg-red-700 px-1.5 py-0.5 text-white">GPS ±{Math.round(fix.accuracyM)} m</span>}
+            </div>
+          );
+        })()}
         <div className="absolute right-[10px] top-[84px] z-[1000] flex flex-col gap-1">
           <button type="button" aria-pressed={trackUp} onClick={() => { if (!trackUp) recenter(); toggleTrackUp(); }}
             title={trackUp ? 'Track up: the map turns with your track. Tap for north up.' : 'North up. Tap for track up: the map turns with your track.'}

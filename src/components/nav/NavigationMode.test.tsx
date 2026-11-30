@@ -113,6 +113,23 @@ test('shows when the airspace was downloaded, and warns once it is older than an
   expect(screen.getByText(/Airspace data is 31 days old: update it with a connection/)).toBeInTheDocument();
 });
 
+test('on a phone the corner status is icons, and a tap shows the words (remembered)', async () => {
+  const width = window.innerWidth;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+  try {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+    const demo = await screen.findByLabelText('DEMO FLIGHT (4× speed)');
+    expect(demo).toHaveTextContent(/^4×$/);
+    expect(screen.queryByText('DEMO FLIGHT (4× speed)')).toBeNull();
+    fireEvent.click(demo);
+    expect(screen.getByText('DEMO FLIGHT (4× speed)')).toBeInTheDocument();
+    expect(localStorage.getItem('nav.statusOpen')).toBe('yes');
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+  }
+});
+
 test('the demo flight shows speed, track, the next point and the airspace it is in', async () => {
   await open();
   fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
