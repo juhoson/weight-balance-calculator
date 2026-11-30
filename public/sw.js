@@ -7,6 +7,8 @@
  * - the route's data (route, airspaces, airports along it): from the network, else the last answer.
  * Anything else (sign-in, saved routes) is left alone.
  */
+/** Where the app is served ("/plan" on the web): its page and bundles are under it. */
+const BASE = new URL(self.registration.scope).pathname.replace(/\/$/, '');
 const TILES = 'nav-tiles-v1';
 const SHELL = 'app-shell-v1';
 const DATA = 'nav-data-v1';
@@ -33,7 +35,7 @@ self.addEventListener('fetch', event => {
   if (TILE.test(url.pathname)) event.respondWith(tile(req));
   else if (ROUTE_DATA.test(url.pathname)) event.respondWith(networkFirst(DATA, req));
   else if (req.mode === 'navigate') event.respondWith(networkFirst(SHELL, req));
-  else if (url.pathname.startsWith('/static/')) event.respondWith(cacheFirst(SHELL, req));
+  else if (url.pathname.startsWith(`${BASE}/static/`)) event.respondWith(cacheFirst(SHELL, req));
 });
 
 async function tile(req) {
@@ -68,14 +70,14 @@ async function networkFirst(name, req) {
     ]);
     if (res.ok) {
       await cache.put(req, res.clone());
-      // The page is the same at every address: kept as "/" too, for opening it offline from anywhere.
-      if (req.mode === 'navigate') await cache.put('/', res.clone());
+      // The page is the same at every address: kept as the app's own too, for opening it offline from anywhere.
+      if (req.mode === 'navigate') await cache.put(`${BASE}/`, res.clone());
     }
     return res;
   } catch (e) {
     // A navigation offline gets the app's page, whatever its address.
     const kept = await cache.match(req, { ignoreVary: true })
-      || (req.mode === 'navigate' ? await cache.match('/', { ignoreVary: true }) : undefined);
+      || (req.mode === 'navigate' ? await cache.match(`${BASE}/`, { ignoreVary: true }) : undefined);
     if (kept) return kept;
     throw e;
   }

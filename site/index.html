@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Flight Planning Tool: VFR planning, weight and balance, and a moving map</title>
+  <meta name="description" content="Plan a VFR flight from the loading to the landing, then fly it with a moving map on your phone or tablet. Weight and balance, route weather, airspace, NOTAMs, a flight plan and navigation mode. Free.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon-96x96.png" sizes="96x96" type="image/png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Flight Planning Tool">
+  <meta property="og:description" content="VFR planning, weight and balance, and a moving map for general aviation pilots. Free.">
+  <meta property="og:image" content="https://www.flightplanningtool.com/img/og.png">
+  <meta property="og:url" content="https://www.flightplanningtool.com/">
+  <meta name="theme-color" content="#0f172a">
+  <script>
+    // Links from before the planner moved to /plan: a password reset or invite (its token after #),
+    // and the app installed from the browser, carry on into the planner.
+    (function () {
+      var hash = location.hash;
+      if (/(reset|invite)-token=/.test(hash)) { location.replace('/plan/' + hash); return; }
+      if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) { location.replace('/plan/'); return; }
+      // The planner's offline helper used to sit at the site root; it lives under /plan now.
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function (rs) {
+          rs.forEach(function (r) { if (new URL(r.scope).pathname === '/') r.unregister(); });
+        }).catch(function () {});
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #f8fafc; --surface: #ffffff; --text: #0f172a; --muted: #475569; --border: #e2e8f0;
+      --accent: #0369a1; --accent-text: #ffffff; --hero-bg: #0f172a; --hero-text: #f8fafc; --hero-muted: #cbd5e1;
+      --chip: #e0f2fe; --chip-text: #075985;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #020617; --surface: #0f172a; --text: #f1f5f9; --muted: #94a3b8; --border: #1e293b;
+        --accent: #38bdf8; --accent-text: #0f172a; --hero-bg: #020617; --chip: #0c4a6e; --chip-text: #e0f2fe;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    a { color: var(--accent); }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+    header.top { background: var(--hero-bg); color: var(--hero-text); }
+    header.top .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; max-width: 1120px; margin: 0 auto; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: inherit; text-decoration: none; }
+    .brand img { width: 32px; height: 32px; border-radius: 8px; background: #fff; padding: 4px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px;
+      border-radius: 10px; font-weight: 600; text-decoration: none; border: 1px solid transparent; }
+    .btn-primary { background: #38bdf8; color: #0f172a; }
+    .btn-ghost { border-color: #334155; color: var(--hero-text); }
+    .btn-store { background: #000; color: #fff; border-color: #475569; min-width: 190px; flex-direction: column; gap: 0; line-height: 1.2; padding: 8px 18px; }
+    .btn-store small { font-weight: 400; font-size: 12px; opacity: .8; }
+    .btn-store[aria-disabled="true"] { opacity: .7; cursor: default; }
+    .hero { background: var(--hero-bg); color: var(--hero-text); padding: 32px 0 56px; overflow: hidden; }
+    .hero-grid { display: grid; gap: 32px; align-items: center; }
+    @media (min-width: 860px) { .hero-grid { grid-template-columns: 1.1fr .9fr; } }
+    .hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.02em; }
+    .hero p.lead { font-size: 1.15rem; color: var(--hero-muted); margin: 0 0 24px; max-width: 36rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .note { margin-top: 14px; font-size: .9rem; color: var(--hero-muted); }
+    .phones { display: flex; gap: 16px; justify-content: center; }
+    .phones img { width: min(46%, 240px); height: auto; border-radius: 22px; border: 6px solid #1e293b; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+    .phones img:nth-child(2) { margin-top: 40px; }
+    section.block { padding: 56px 0; }
+    section.block h2 { font-size: 1.8rem; margin: 0 0 8px; letter-spacing: -0.01em; }
+    section.block p.sub { color: var(--muted); margin: 0 0 28px; max-width: 42rem; }
+    .features { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .card h3 { margin: 0 0 8px; font-size: 1.1rem; }
+    .card ul { margin: 0; padding-left: 18px; color: var(--muted); }
+    .card li { margin: 4px 0; }
+    .chip { display: inline-block; background: var(--chip); color: var(--chip-text); font-size: .75rem; font-weight: 700; letter-spacing: .04em;
+      text-transform: uppercase; border-radius: 999px; padding: 2px 10px; margin-bottom: 10px; }
+    .shots { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x mandatory; }
+    .shots figure { margin: 0; flex: 0 0 auto; width: 220px; scroll-snap-align: start; }
+    .shots img { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--border); display: block; }
+    .shots figcaption { font-size: .9rem; color: var(--muted); margin-top: 8px; }
+    .cta { text-align: center; }
+    .cta .actions { justify-content: center; }
+    .cta .btn-ghost { color: var(--text); border-color: var(--border); }
+    .disclaimer { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; color: var(--muted); font-size: .95rem; }
+    footer { border-top: 1px solid var(--border); padding: 28px 0 40px; color: var(--muted); font-size: .9rem; }
+    footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; }
+    footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="bar">
+      <a class="brand" href="/"><img src="/favicon.svg" alt="">Flight Planning Tool</a>
+      <a class="btn btn-primary" href="/plan/">Open the planner</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <h1>Plan the flight. Then fly it.</h1>
+          <p class="lead">
+            VFR planning from the loading to the landing: weight and balance, route weather, airspace and NOTAMs,
+            a flight plan, and a moving map with spoken warnings on your phone or tablet. Free.
+          </p>
+          <div class="actions">
+            <a class="btn btn-store" id="app-store" aria-disabled="true"><small>Coming soon on the</small>App Store</a>
+            <a class="btn btn-store" id="google-play" aria-disabled="true"><small>Coming soon on</small>Google Play</a>
+          </div>
+          <div class="actions" style="margin-top:12px">
+            <a class="btn btn-ghost" href="/plan/">Plan in your browser now →</a>
+          </div>
+          <p class="note">No account needed to plan. Sign in to keep your aircraft, routes and flights.</p>
+        </div>
+        <div class="phones" aria-hidden="true">
+          <img src="/img/01-navigation-approach.jpg" alt="" width="540" height="960">
+          <img src="/img/02-map-planner.jpg" alt="" width="540" height="960">
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="wrap">
+        <h2>Everything for a VFR flight, in one place</h2>
+        <p class="sub">Built by a pilot for club flying and touring in light aircraft: the checks you do before every flight, done properly and fast.</p>
+        <div class="features">
+          <div class="card">
+            <span class="chip">Weight and balance</span>
+            <h3>Loaded right, every time</h3>
+            <ul>
+              <li>Takeoff and landing CG against the envelope</li>
+              <li>Seats, baggage and tanks laid out as in the aircraft</li>
+              <li>Common types, your own aircraft or your club's fleet</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="chip">Route and weather</span>
+            <h3>The route, with the weather on it</h3>
+            <ul>
+              <li>Full-screen map planner: tap for airspace and waypoints</li>
+              <li>METAR and TAF decoded, the runway for the wind, crosswind</li>
+              <li>Wind and cloud at your altitude, and a nav log</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="chip">Airspace and NOTAMs</span>
+            <h3>Know what you'll fly through</h3>
+            <ul>
+              <li>Each airspace on the way: what it needs and its frequency</li>
+              <li>Swedish VFR NOTAMs, with temporary restricted areas</li>
+              <li>Obstacles and terrain on a profile of the flight</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="chip">Briefing and filing</span>
+            <h3>Ready on paper too</h3>
+            <ul>
+              <li>A printable briefing pack with charts and checklists</li>
+              <li>An ICAO flight plan with fuel and persons on board</li>
+              <li>A reminder after landing to close it</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="chip">Navigation mode</span>
+            <h3>A moving map that speaks up</h3>
+            <ul>
+              <li>Airspace ahead, traffic, terrain, fuel and daylight, spoken</li>
+              <li>Nearest fields within glide and an emergency page</li>
+              <li>Works offline along your route</li>
+            </ul>
+          </div>
+          <div class="card">
+            <span class="chip">After the flight</span>
+            <h3>Debrief and log</h3>
+            <ul>
+              <li>Block times from the GPS</li>
+              <li>A debriefing pack with your track and altitude</li>
+              <li>Your flight as KML for Google Earth</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" style="padding-top:0">
+      <div class="wrap">
+        <h2>See it</h2>
+        <p class="sub">From the loading to the debrief.</p>
+        <div class="shots">
+          <figure><img src="/img/02-map-planner.jpg" alt="The map planner with airspace and a waypoint" width="540" height="960" loading="lazy"><figcaption>Map planner</figcaption></figure>
+          <figure><img src="/img/04-enroute-profile.jpg" alt="The route profile with terrain, airspace and obstacles" width="540" height="960" loading="lazy"><figcaption>Route profile</figcaption></figure>
+          <figure><img src="/img/05-cg-envelope.jpg" alt="Weight and balance against the CG envelope" width="540" height="960" loading="lazy"><figcaption>CG envelope</figcaption></figure>
+          <figure><img src="/img/01-navigation-approach.jpg" alt="Navigation mode on approach with the airspace and runway" width="540" height="960" loading="lazy"><figcaption>Navigation mode</figcaption></figure>
+          <figure><img src="/img/07-emergency-glide.jpg" alt="The emergency page with fields within glide" width="540" height="960" loading="lazy"><figcaption>Emergency and glide</figcaption></figure>
+          <figure><img src="/img/08-debriefing-pack-exit-flight.jpg" alt="The debriefing pack after landing" width="540" height="960" loading="lazy"><figcaption>Debriefing pack</figcaption></figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="block cta" style="padding-top:0">
+      <div class="wrap">
+        <h2>Free to use</h2>
+        <p class="sub" style="margin-left:auto;margin-right:auto">Plan in the browser today; the iPhone, iPad and Android apps add the moving map in the cockpit.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="/plan/">Open the planner</a>
+        </div>
+        <p class="disclaimer" style="margin-top:28px;text-align:left">
+          Flight Planning Tool is a planning and situational-awareness aid, not certified navigation equipment.
+          You remain responsible for your flight: check your aircraft's POH, the AIP, official charts, NOTAMs and an
+          official weather briefing before every flight.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>© Songer Consulting AB</span>
+      <nav>
+        <a href="/plan/">Planner</a>
+        <a href="/privacy.html">Privacy</a>
+        <a href="/delete-account.html">Delete your account</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script>
+    // The store pages, once the apps are out: filled in here, the buttons become links.
+    var STORES = { 'app-store': '', 'google-play': '' };
+    Object.keys(STORES).forEach(function (id) {
+      var url = STORES[id], a = document.getElementById(id);
+      if (!url || !a) return;
+      a.href = url;
+      a.removeAttribute('aria-disabled');
+      a.querySelector('small').textContent = id === 'app-store' ? 'Download on the' : 'Get it on';
+    });
+  </script>
+</body>
+</html>

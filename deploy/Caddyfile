@@ -22,20 +22,30 @@
 		}
 	}
 
-	# The old address: songer.se/weight-balance/... links and bookmarks land at the root.
+	# The old address: songer.se/weight-balance/... links and bookmarks land in the planner.
 	@old path_regexp old ^/weight-balance(?:/(.*))?$
 	@oldWithQuery {
 		path_regexp old ^/weight-balance(?:/(.*))?$
 		expression {query} != ""
 	}
-	redir @oldWithQuery /{re.old.1}?{query} permanent
-	redir @old /{re.old.1} permanent
+	redir @oldWithQuery /plan/{re.old.1}?{query} permanent
+	redir @old /plan/{re.old.1} permanent
+
+	# The planner moved from the root to /plan: links made before (a shared route, a club link) carry
+	# a query, and go on to the planner; the root without one is the homepage. (A password reset's
+	# token is after #, which never reaches us: the homepage passes it on.)
+	@rootWithQuery {
+		path /
+		expression {query} != ""
+	}
+	redir @rootWithQuery /plan/?{query} permanent
+	redir /plan /plan/ permanent
 
 	# Hashed bundles never change. One that doesn't exist (an old page asking for the previous
 	# version's chunk, or a request that reached the other container mid-deploy) is a plain 404
 	# that isn't cached: falling back to index.html here served HTML as JavaScript, cached for a
 	# year, and left the app blank until the browser cache was cleared.
-	handle /static/* {
+	handle /plan/static/* {
 		root * /srv
 		@exists file
 		header @exists Cache-Control "public, max-age=31536000, immutable"
@@ -48,16 +58,31 @@
 		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 
-	handle {
+	# The planner: a single page, whatever the address under /plan.
+	handle /plan/* {
 		root * /srv
-		# Everything else is checked on each visit.
+		# Checked on each visit.
 		header ?Cache-Control "no-cache"
 		header {
 			Strict-Transport-Security "max-age=31536000"
 			X-Content-Type-Options nosniff
 			Referrer-Policy strict-origin-when-cross-origin
 		}
-		try_files {path} /index.html
+		try_files {path} /plan/index.html
+		file_server
+	}
+
+	# The homepage, and the planner's files that stay at the root (privacy.html and delete-account.html,
+	# which the store listings link to; the icons).
+	handle {
+		root * /srv
+		header ?Cache-Control "no-cache"
+		header {
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options nosniff
+			Referrer-Policy strict-origin-when-cross-origin
+		}
+		try_files {path} {path}/index.html /plan{path}
 		file_server
 	}
 }
