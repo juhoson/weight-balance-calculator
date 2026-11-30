@@ -70,8 +70,9 @@ it('reloads on sign-in with own and club aircraft, and forgets them on sign-out'
   act(() => rerender());
   await waitFor(() => expect(result.current.loading).toBe(false));
   expect(result.current.aircraft['PA28-161 (SE-OWN)']).toBeUndefined(); // not shown after sign-out
-  expect(result.current.aircraft['PA28-161 (SE-KMI)']).toBeUndefined();
+  expect(result.current.aircraft['PA28-161 (SE-KMI)']).toBeDefined(); // a club's: public, so it can stay chosen
   expect(loadCachedCatalog(7)).toBeNull();
+  expect(loadCachedCatalog(null)?.views.map(v => v.registration)).toEqual(['SE-KMI']);
 });
 
 it('signing in keeps the list on screen until the account\'s has loaded, so the chosen aircraft is not swapped', async () => {

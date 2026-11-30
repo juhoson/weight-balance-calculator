@@ -256,11 +256,43 @@ export function saveCachedCatalog(
   }
 }
 
-/** On sign-out, so a shared computer doesn't keep someone's own aircraft. */
-export function clearCachedCatalog(): void {
+/**
+ * The kept list when it was another user's (signed out, account deleted or switched): only its public
+ * part, the generic types and club aircraft, so the chosen one is still there. Their own aircraft are
+ * taken off this device. Null if nothing is kept.
+ */
+export function keepPublicCatalog(userId: number | null): CachedCatalog | null {
   try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const { userId: whose } = JSON.parse(raw) as CachedCatalog;
+    const kept = loadCachedCatalog(whose ?? null);
+    if (!kept) {
+      localStorage.removeItem(CACHE_KEY);
+      return null;
+    }
+    if ((whose ?? null) === userId) return kept;
+    const open: CachedCatalog = { ...kept, userId: null, views: kept.views.filter(v => v.owned === false) };
+    // Taken off first: if saving the rest fails, nothing of theirs stays.
     localStorage.removeItem(CACHE_KEY);
+    saveCachedCatalog(open.views, open.generics, null, new Date(open.savedAt));
+    return open;
   } catch {
-    // ignore
+    try { localStorage.removeItem(CACHE_KEY); } catch { /* blocked */ }
+    return null;
   }
+}
+
+/** The public part of a list on screen: the generic types and club aircraft, none of the user's own. */
+export function publicPart(data: CatalogData): CatalogData {
+  const isPublic = (key: string) => {
+    const m = data.meta[key];
+    return m?.kind === 'generic' || (m?.kind === 'airframe' && !m.owned);
+  };
+  const keys = Object.keys(data.aircraft).filter(isPublic);
+  return {
+    aircraft: Object.fromEntries(keys.map(k => [k, data.aircraft[k]])),
+    meta: Object.fromEntries(keys.map(k => [k, data.meta[k]])),
+    skipped: [], // may name their own
+  };
 }

@@ -5,8 +5,9 @@ import { useAuth } from '../api/useAuth';
 import {
   builtinCatalog,
   type CatalogData,
-  clearCachedCatalog,
+  keepPublicCatalog,
   loadCachedCatalog,
+  publicPart,
   saveCachedCatalog,
   toCatalog,
 } from './aircraftCatalog';
@@ -15,6 +16,8 @@ export type CatalogSource = 'database' | 'cache' | 'builtin';
 
 export interface AircraftCatalog extends CatalogData {
   source: CatalogSource;
+  /** Whose list this is (null = signed out): just after a sign-in or sign-out, still the one before's. */
+  userId: number | null;
   /** When the cached copy was saved (source 'cache'). */
   savedAt: string | null;
   loading: boolean;
@@ -30,15 +33,16 @@ const ofClub = (views: AirframeView[], club: string | null) =>
   club ? views.filter(v => v.club?.code?.toLowerCase() === club) : views;
 
 function initial(userId: number | null, club: string | null): CatalogState {
-  const cached = loadCachedCatalog(userId);
+  // Another user's list (e.g. an account just deleted on the profile page): its public part.
+  const cached = keepPublicCatalog(userId);
   if (cached) {
     const views = ofClub(cached.views, club);
     const data = toCatalog(views, cached.generics);
     if (Object.keys(data.aircraft).length > 0) {
-      return { ...data, source: 'cache', savedAt: cached.savedAt, loading: true, error: null };
+      return { ...data, source: 'cache', userId, savedAt: cached.savedAt, loading: true, error: null };
     }
   }
-  return { ...builtinCatalog(), source: 'builtin', savedAt: null, loading: true, error: null };
+  return { ...builtinCatalog(), source: 'builtin', userId, savedAt: null, loading: true, error: null };
 }
 
 /**
@@ -57,13 +61,19 @@ export function useAircraftCatalog(club: string | null = null): AircraftCatalog 
 
   React.useEffect(() => {
     if (previousUser.current !== userId) {
-      const signingIn = previousUser.current === null;
-      if (!signingIn) clearCachedCatalog(); // signed out or switched account
       previousUser.current = userId;
-      const next = initial(userId, club);
-      // Signing in with nothing cached for the account: the public list stays until the account's has
-      // loaded. The few built-in types could lack the chosen aircraft, and another would be picked.
-      setCatalog(prev => (signingIn && next.source === 'builtin' ? { ...prev, loading: true, error: null } : next));
+      const own = loadCachedCatalog(userId) !== null && userId !== null;
+      const next = initial(userId, club); // also takes another user's own aircraft off this device
+      // Signing in or out: what's public on screen stays until the new list has loaded, unless the
+      // account's own is kept here. The few built-in types could lack the chosen aircraft.
+      setCatalog(prev => {
+        const open = publicPart(prev);
+        if (own || Object.keys(open.aircraft).length === 0) return next;
+        const source = prev.source === 'database' ? 'cache' as const : prev.source;
+        return {
+          ...open, source, userId, savedAt: source === 'cache' ? prev.savedAt ?? new Date().toISOString() : null, loading: true, error: null,
+        };
+      });
     }
     let cancelled = false;
     Promise.all([fetchAirframes(club), fetchGenericTypes()])
@@ -76,7 +86,7 @@ export function useAircraftCatalog(club: string | null = null): AircraftCatalog 
         }
         // The cache keeps the full list; a club link's list is a subset of it.
         if (!club) saveCachedCatalog(views, generics, userId);
-        setCatalog({ ...data, source: 'database', savedAt: null, loading: false, error: null });
+        setCatalog({ ...data, source: 'database', userId, savedAt: null, loading: false, error: null });
       })
       .catch((e: unknown) => {
         if (cancelled) return;

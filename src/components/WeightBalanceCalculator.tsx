@@ -22,7 +22,7 @@ import GenericEmptyWeight from './GenericEmptyWeight';
 import AircraftPicker from './AircraftPicker';
 import AircraftHero from './AircraftHero';
 import ResultsPanel, {VERDICT_TEXT, VerdictIcon, verdictOf, verdictStyles} from './ResultsPanel';
-import {genericKey} from '../lib/aircraftCatalog';
+import {type AircraftMeta, genericKey} from '../lib/aircraftCatalog';
 import {loadEmptyOverrides, saveEmptyOverrides, type EmptyOverrides} from '../lib/emptyOverrides';
 import {cn} from '../lib/utils';
 import RouteSection from './route/RouteSection';
@@ -107,6 +107,8 @@ interface CalculationResults {
 
 const DEFAULT_AIRCRAFT = genericKey('PA28-161');
 const SELECTED_KEY = 'selectedAircraft.v1';
+/** Whether it was the pilot's own: a club's aircraft can have the same key, with other values. */
+const SELECTED_OWNED_KEY = 'selectedAircraft.owned.v1';
 const DEFAULT_PILOT_WEIGHT = 85;
 
 function rememberedAircraft(): string | null {
@@ -116,6 +118,36 @@ function rememberedAircraft(): string | null {
     return null;
   }
 }
+
+function rememberedOwned(): boolean | null {
+  try {
+    const v = localStorage.getItem(SELECTED_OWNED_KEY);
+    return v == null ? null : v === 'yes';
+  } catch {
+    return null;
+  }
+}
+
+function rememberAircraft(key: string, owned: boolean): void {
+  try {
+    localStorage.setItem(SELECTED_KEY, key);
+    localStorage.setItem(SELECTED_OWNED_KEY, owned ? 'yes' : 'no');
+  } catch {
+    // Not remembered; fine.
+  }
+}
+
+const isOwned = (m: AircraftMeta | undefined) => m?.kind === 'airframe' && m.owned;
+
+/** An aircraft as a warning names it: whose values they are, as two can share a registration. */
+function aircraftName(key: string, m: AircraftMeta | undefined): string {
+  if (m?.kind === 'generic') return `${m.label} (generic)`;
+  if (m?.kind === 'airframe') return m.owned ? `your own ${key}` : `${key}${m.club ? `, ${m.club}` : ''}`;
+  return key;
+}
+
+/** The aircraft the pilot means to use; owned null = not known (remembered by an earlier version). */
+interface Intended { key: string; owned: boolean | null; name: string; /** Whose account, if their own. */ userId: number | null }
 
 /** The aircraft chosen last time if the list has it, else the default, else the first one. */
 function pickAircraft(list: Record<string, AircraftData>): string {
@@ -281,11 +313,6 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   // Handle aircraft selection with default fuel
   const handleAircraftSelection = React.useCallback((aircraft: string) => {
     setSelectedAircraft(aircraft);
-    try {
-      localStorage.setItem(SELECTED_KEY, aircraft);
-    } catch {
-      // Not remembered; fine.
-    }
     const standardFuel = aircraftList[aircraft].stations.fuel.standardLiters;
     setInputs(prev => ({
       ...prev,
@@ -600,8 +627,30 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
     }
   }, [aircraftList, selectedAircraft, inputs.powerSetting]);
 
-  // When the list changes, keep the selected aircraft if it is still there; otherwise fall back to
-  // the default. Once the database has answered, select a just-added aircraft if one was given.
+  // When the list changes, keep the aircraft the pilot means if it is still there (and still theirs, or
+  // still not). Otherwise another stands in, always with a warning: until the database has answered the
+  // one meant is remembered, and comes back with it. Once the database has answered, select a
+  // just-added aircraft if one was given.
+  const intended = React.useRef<Intended | null>(null);
+  if (intended.current === null) {
+    const key = clubLink ? null : rememberedAircraft();
+    intended.current = key
+      ? {
+        key, owned: rememberedOwned(), userId,
+        // Not known whose it was: not named, as it could be someone's own.
+        name: catalog.meta[key] || key.endsWith('(generic)') || rememberedOwned() === false
+          ? aircraftName(key, catalog.meta[key]) : 'The aircraft used last time',
+      }
+      : { key: selectedAircraft, owned: null, name: aircraftName(selectedAircraft, catalog.meta[selectedAircraft]), userId };
+  }
+  const [aircraftNotice, setAircraftNotice] = React.useState<string | null>(null);
+  /** The switch last warned of, so a dismissed warning isn't shown again for the same one. */
+  const warnedOf = React.useRef<string | null>(null);
+  const mean = React.useCallback((key: string) => {
+    const meta = catalog.meta[key];
+    intended.current = { key, owned: isOwned(meta), name: aircraftName(key, meta), userId: catalog.userId };
+    rememberAircraft(key, isOwned(meta));
+  }, [catalog.meta, catalog.userId]);
   const preferredApplied = React.useRef(false);
   React.useEffect(() => {
     if (preferredRegistration && !preferredApplied.current && catalog.source === 'database') {
@@ -616,13 +665,42 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
       }) ?? keys[0];
       if (key) {
         handleAircraftSelection(key);
+        mean(key);
+        warnedOf.current = null;
+        setAircraftNotice(null);
         return;
       }
     }
-    if (!aircraftList[selectedAircraft]) {
-      handleAircraftSelection(pickAircraft(aircraftList));
+    const want = intended.current;
+    if (!want) return;
+    const name = (key: string) => aircraftName(key, catalog.meta[key]);
+    const same = want.owned === null
+      || (isOwned(catalog.meta[want.key]) === want.owned && (!want.owned || want.userId === catalog.userId));
+    if (aircraftList[want.key] && same) {
+      const back = warnedOf.current !== null;
+      if (selectedAircraft !== want.key) handleAircraftSelection(want.key);
+      mean(want.key);
+      if (back) {
+        warnedOf.current = null;
+        setAircraftNotice(`${name(want.key)} is available again and is used now.`);
+      }
+      return;
     }
-  }, [aircraftList, catalog.meta, catalog.source, preferredRegistration, selectedAircraft, handleAircraftSelection]);
+    const standIn = aircraftList[want.key] ? want.key : aircraftList[selectedAircraft] ? selectedAircraft : pickAircraft(aircraftList);
+    if (standIn !== selectedAircraft) handleAircraftSelection(standIn);
+    // Signed out, the pilot's own won't come back; nor is it named, on a device others may use.
+    const settled = catalog.source === 'database' || (want.owned === true && want.userId !== catalog.userId);
+    const from = want.owned ? 'Your own aircraft' : want.name;
+    const change = `${from} → ${name(standIn)}`;
+    if (warnedOf.current !== change) {
+      warnedOf.current = change;
+      setAircraftNotice(`${from} ${settled ? 'is not in this list' : 'is not available right now'}. ${name(standIn)} is used instead.`);
+    }
+    if (settled) {
+      mean(standIn);
+      warnedOf.current = null;
+    }
+  }, [aircraftList, catalog.meta, catalog.source, catalog.userId, preferredRegistration, selectedAircraft, handleAircraftSelection, mean]);
 
   // ---- Route: departure/arrival, weather, and the flight time of a trip -----------------------
   const [route, setRouteState] = React.useState<PlannedRoute>(loadRoute);
@@ -686,6 +764,9 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
     const meta = catalog.meta[key];
     const home = meta?.kind === 'airframe' ? meta.homeAirport : null;
     handleAircraftSelection(key);
+    mean(key);
+    warnedOf.current = null;
+    setAircraftNotice(null);
     if (key !== selectedAircraft && meta) {
       // The model and where it comes from, never the registration: an owner's own aircraft identifies them.
       track('aircraft', meta.kind === 'airframe'
@@ -695,7 +776,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
     if (key !== selectedAircraft && home && route.from !== home) {
       setRoute({from: home, to: home, via: [], auto: true});
     }
-  }, [catalog.meta, handleAircraftSelection, selectedAircraft, route.from, setRoute]);
+  }, [catalog.meta, handleAircraftSelection, mean, selectedAircraft, route.from, setRoute]);
 
   // A club link plans from the club's airfield once its aircraft have loaded, like picking one.
   const clubRouteApplied = React.useRef(false);
@@ -1065,6 +1146,14 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
         <SharedRouteBanner signedIn={userId !== null} onUse={loadRouteWithAltitudes}/>
         {clubLink && <ClubLinkBanner code={clubLink} catalog={catalog}/>}
       </div>
+
+      {aircraftNotice && (
+        <div role="alert" aria-label="Aircraft changed"
+          className="sticky top-2 z-40 mb-5 flex items-start justify-between gap-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-950 shadow-md dark:border-amber-600 dark:bg-amber-950 dark:text-amber-50 print:hidden">
+          <p><strong>Aircraft changed.</strong> {aircraftNotice} Check the aircraft, empty weight, load and fuel before you use the results.</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => setAircraftNotice(null)}>OK</Button>
+        </div>
+      )}
 
       <PlanningSteps step={step} onStep={goToStep}/>
 

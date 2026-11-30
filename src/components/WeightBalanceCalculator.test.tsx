@@ -5,6 +5,7 @@ import WeightBalanceCalculator from './WeightBalanceCalculator';
 import { fetchAirframes, fetchAirspacesAlong, fetchGenericTypes, fetchRouteWeather, fetchSharedRoute } from '../api/backend';
 import { forecastAlongRoute } from '../lib/openMeteo';
 import { esgg, essx, routeWeather } from '../lib/testRoute';
+import { saveCachedCatalog } from '../lib/aircraftCatalog';
 import { clearAirspaceCache } from '../lib/useAirspaces';
 import { allBuiltinViews, genericFromBuiltin, viewFromBuiltin } from '../lib/testViews';
 
@@ -600,4 +601,97 @@ it('the map planner opens over the page with the route, and Done goes back', asy
   expect(await within(planner).findByTestId('route-map')).toHaveTextContent('ESSX ESGG');
   fireEvent.click(within(planner).getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog', { name: 'Map planner' })).toBeNull();
+});
+
+describe('the aircraft when the account changes', () => {
+  const c172 = () => {
+    const g = genericFromBuiltin('TB9 (F-GKVK)');
+    g.spec = { ...g.spec, code: 'C172S', name: 'Cessna 172S Skyhawk SP' }; // not among the built-in types
+    return g;
+  };
+  const picked = () => localStorage.getItem('selectedAircraft.v1');
+  const heading = (name: string) => screen.findByRole('heading', { name });
+  /** What the device kept from the last time this pilot was signed in. */
+  const kept = (views: Parameters<typeof saveCachedCatalog>[0] = []) =>
+    saveCachedCatalog(views, [genericFromBuiltin('PA28-161 (SE-KMI)'), c172()], pilot.id);
+  const warning = () => screen.queryByRole('alert', { name: 'Aircraft changed' });
+
+  beforeEach(() => {
+    mockedGenerics.mockResolvedValue([genericFromBuiltin('PA28-161 (SE-KMI)'), c172()]);
+    mockUser = pilot;
+  });
+
+  it('signing out keeps a public aircraft and its fuel, without a warning', async () => {
+    kept();
+    localStorage.setItem('selectedAircraft.v1', 'C172S (generic)');
+    const { rerender } = render(<WeightBalanceCalculator />);
+    await heading('Cessna 172S Skyhawk SP');
+    await waitFor(() => expect(warning()).toBeNull());
+    const fuelInput = () => screen.getByLabelText('Fuel amount') as HTMLInputElement;
+    fireEvent.change(fuelInput(), { target: { value: '77' } });
+    mockUser = null;
+    await act(async () => { rerender(<WeightBalanceCalculator />); });
+    await heading('Cessna 172S Skyhawk SP');
+    expect(fuelInput().value).toBe('77');
+    expect(picked()).toBe('C172S (generic)');
+    expect(warning()).toBeNull();
+  });
+
+  it('deleting the account with the planner closed keeps a public aircraft when it opens again', async () => {
+    kept();
+    localStorage.setItem('selectedAircraft.v1', 'C172S (generic)');
+    const first = render(<WeightBalanceCalculator />);
+    await heading('Cessna 172S Skyhawk SP');
+    first.unmount(); // on the profile page
+    mockUser = null;
+    mockedGenerics.mockReturnValue(new Promise(() => undefined)); // the list hasn't loaded yet
+    render(<WeightBalanceCalculator />);
+    await heading('Cessna 172S Skyhawk SP');
+    expect(warning()).toBeNull();
+  });
+
+  it('signing out of an own aircraft removes it at once, warns, and does not name it', async () => {
+    const own = viewFromBuiltin('PA18-150 (SE-GCG)', { registration: 'SE-OWN', owned: true });
+    kept([own]);
+    mockedFetch.mockResolvedValue([own]);
+    localStorage.setItem('selectedAircraft.v1', 'PA18-150 (SE-OWN)');
+    const { rerender } = render(<WeightBalanceCalculator />);
+    await waitFor(() => expect(document.body).toHaveTextContent('SE-OWN'));
+    mockedFetch.mockReturnValue(new Promise(() => undefined));
+    mockUser = null;
+    await act(async () => { rerender(<WeightBalanceCalculator />); });
+    expect(warning()).toHaveTextContent(/Your own aircraft/);
+    expect(warning()).toHaveTextContent(/check the aircraft, empty weight, load and fuel/i);
+    expect(document.body).not.toHaveTextContent('SE-OWN');
+    expect(localStorage.getItem('aircraftCatalog.v3') ?? '').not.toContain('SE-OWN');
+    expect(picked()).not.toContain('SE-OWN');
+    fireEvent.click(within(warning() as HTMLElement).getByRole('button', { name: 'OK' }));
+    expect(warning()).toBeNull();
+  });
+
+  it('an own aircraft replaced by the club\'s under the same registration is warned of', async () => {
+    const own = viewFromBuiltin('PA28-161 (SE-KMI)', { owned: true, basicEmptyWeight: 700 });
+    kept([own]);
+    mockedFetch.mockResolvedValue([own]);
+    localStorage.setItem('selectedAircraft.v1', 'PA28-161 (SE-KMI)');
+    const { rerender } = render(<WeightBalanceCalculator />);
+    await waitFor(() => expect(emptyWeightShown()).toContain('700 kg'));
+    mockedFetch.mockResolvedValue([viewFromBuiltin('PA28-161 (SE-KMI)', { club: { id: 1, name: 'Club', code: 'c' } })]);
+    mockUser = null;
+    await act(async () => { rerender(<WeightBalanceCalculator />); });
+    await waitFor(() => expect(warning()).not.toBeNull());
+  });
+
+  it('an aircraft missing until the list loads comes back then, with a warning to check', async () => {
+    mockUser = null;
+    localStorage.setItem('selectedAircraft.v1', 'C172S (generic)');
+    let answer: (g: ReturnType<typeof c172>[]) => void = () => undefined;
+    mockedGenerics.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+    render(<WeightBalanceCalculator />);
+    await waitFor(() => expect(warning()).toHaveTextContent(/C172S/));
+    expect(picked()).toBe('C172S (generic)'); // not forgotten
+    await act(async () => { answer([genericFromBuiltin('PA28-161 (SE-KMI)'), c172()]); });
+    await heading('Cessna 172S Skyhawk SP');
+    expect(warning()).toHaveTextContent(/Cessna 172S Skyhawk SP/);
+  });
 });
