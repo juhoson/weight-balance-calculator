@@ -4,6 +4,7 @@ import type { ArrivalPlan, RunwayEnd } from '../../lib/arrival';
 import { ArrowDown, ArrowLeftRight, ArrowUp, Crosshair, Loader2, Maximize2, Plus, RefreshCw, X } from 'lucide-react';
 import AirportField from './AirportField';
 import WeatherCard from './WeatherCard';
+import OfflineMapStatus from './OfflineMapStatus';
 import SavedRoutesButton from './SavedRoutesDialog';
 import ImportFlightPlanButton, { MAX_IMPORTED_WAYPOINTS } from './ImportFlightPlanDialog';
 import { Button } from '../ui/Button';
@@ -223,6 +224,7 @@ const RouteSection: React.FC<RouteSectionProps> = ({
                 </React.Suspense>
               </MapPlanner>
             )}
+            <OfflineMapStatus points={[data.departure, ...(data.waypoints ?? []), data.arrival]}/>
           </>
         );
       })()}

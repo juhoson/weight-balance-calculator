@@ -17,7 +17,7 @@ import { useAuth } from '../../api/useAuth';
 import { fixesAiracText, fixesNear, fixesOutOfDate } from '../../lib/swedenFixes';
 import { navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
-import { canKeepOffline, keepOffline, type OfflineProgress, tilesAlong, tileUrl } from '../../lib/offlineMap';
+import { AIRSPACE_MAX_ZOOM, basemapCovers, canKeepOffline, keepOffline, offlineUrls, type OfflineProgress } from '../../lib/offlineMap';
 import type { AirportInfo, AirspaceView, RouteWeather } from '../../types/route';
 import type { RouteReportingPoint } from '../../lib/useRouteWeather';
 import { type SwedenControlLeg, swedenControlAt, swedenControlText } from '../../lib/swedenControl';
@@ -95,13 +95,6 @@ const ROUTE_COLOR = '#d946ef';
 /** The demo flight runs this many times faster than real time. */
 const DEMO_SPEEDUP = 4;
 const RATIO_KEY = 'nav.glideRatio';
-/**
- * Base map tiles kept for offline from this zoom; openAIP's airspace picture up to AIRSPACE_MAX_ZOOM.
- * Closer in it is not shown (enlarged, its navaid and airfield symbols would cover the field): the
- * airspace borders are drawn from the airspace data instead.
- */
-const OFFLINE_MIN_ZOOM = 6;
-const AIRSPACE_MAX_ZOOM = 10;
 /** Visual reporting points this far either side of the route are drawn, whichever airport they belong to. */
 const VRP_CORRIDOR_NM = 15;
 const SHOW_VRP_KEY = 'nav.showVrp';
@@ -172,11 +165,6 @@ async function reportingPointsNear(route: Array<{ lat: number; lon: number }>): 
 const PROTOMAPS_CREDIT = '<a href="https://protomaps.com" target="_blank" rel="noopener">Protomaps</a> '
   + '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
 
-/** Whether the self-hosted base map covers the whole route. */
-const basemapCovers = (status: MapStatus | null | undefined, route: Array<{ lat: number; lon: number }>) => {
-  const b = status?.basemap?.bounds;
-  return !!b && route.every(p => p.lon >= b[0] && p.lat >= b[1] && p.lon <= b[2] && p.lat <= b[3]);
-};
 /** A light aircraft from above, nose up: turned to the track on the map. */
 const AIRPLANE_SVG = '<svg viewBox="0 0 32 32" width="32" height="32"><path d="M16 2c1.2 0 1.6 1.2 1.6 2.5V10l11.4.5v3l-11.4.5-.2 9.5 4.6.7v2.4l-5 .4-1 2-1-2-5-.4v-2.4l4.6-.7-.2-9.5L3 13.5v-3l11.4-.5V4.5C14.4 3.2 14.8 2 16 2z" fill="#0f172a" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 /** A new trail point once the aircraft has moved this far. */
@@ -840,15 +828,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     const keep = trip ? route : areaCenter ? [areaCenter] : null;
     if (!keep) return;
     const buffer = trip ? undefined : () => OFFLINE_AREA_NM;
-    const urls: string[] = [];
-    if (ownBasemap && status?.basemap) {
-      const max = status.basemap.maxZoom;
-      tilesAlong(keep, Math.max(OFFLINE_MIN_ZOOM, status.basemap.minZoom), max, buffer).forEach(t => urls.push(tileUrl(BASEMAP_TILE_URL, t)));
-    }
-    if (status?.airspace) {
-      tilesAlong(keep, Math.max(OFFLINE_MIN_ZOOM, status.minZoom), Math.min(status.maxZoom, AIRSPACE_MAX_ZOOM), buffer)
-        .forEach(t => urls.push(tileUrl(AIRSPACE_TILE_URL, t)));
-    }
+    const urls = offlineUrls(keep, status, buffer);
     if (!urls.length) return;
     const abort = new AbortController();
     setOffline({ done: 0, total: urls.length, failed: 0 });

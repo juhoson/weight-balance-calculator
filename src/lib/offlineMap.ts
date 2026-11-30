@@ -2,6 +2,7 @@
  * Keeping a route's map for flying without a connection: the base map and airspace tiles along the
  * route go into the browser's cache, which the service worker (public/sw.js) answers them from.
  */
+import { AIRSPACE_TILE_URL, BASEMAP_TILE_URL, type MapStatus } from '../api/backend';
 
 /** The cache public/sw.js reads tiles from; keep the two in step. */
 export const TILE_CACHE = 'nav-tiles-v1';
@@ -111,4 +112,45 @@ export async function keepOffline(urls: string[], onProgress: (p: OfflineProgres
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
   return progress;
+}
+
+/**
+ * Base map tiles kept for offline from this zoom; openAIP's airspace picture up to AIRSPACE_MAX_ZOOM.
+ * Closer in it is not shown (enlarged, its navaid and airfield symbols would cover the field): the
+ * airspace borders are drawn from the airspace data instead.
+ */
+export const OFFLINE_MIN_ZOOM = 6;
+export const AIRSPACE_MAX_ZOOM = 10;
+
+/** Whether the self-hosted base map covers the whole route. */
+export const basemapCovers = (status: MapStatus | null | undefined, route: At[]) => {
+  const b = status?.basemap?.bounds;
+  return !!b && route.every(p => p.lon >= b[0] && p.lat >= b[1] && p.lon <= b[2] && p.lat <= b[3]);
+};
+
+/**
+ * The tiles navigation mode keeps for a route (or, with `buffer`, around a point): our base map where
+ * it covers the route, and the airspace picture.
+ */
+export function offlineUrls(route: At[], status: MapStatus | null | undefined, buffer?: (z: number) => number): string[] {
+  const urls: string[] = [];
+  if (!status || route.length === 0) return urls;
+  if (status.basemap && basemapCovers(status, route)) {
+    tilesAlong(route, Math.max(OFFLINE_MIN_ZOOM, status.basemap.minZoom), status.basemap.maxZoom, buffer)
+      .forEach(t => urls.push(tileUrl(BASEMAP_TILE_URL, t)));
+  }
+  if (status.airspace) {
+    tilesAlong(route, Math.max(OFFLINE_MIN_ZOOM, status.minZoom), Math.min(status.maxZoom, AIRSPACE_MAX_ZOOM), buffer)
+      .forEach(t => urls.push(tileUrl(AIRSPACE_TILE_URL, t)));
+  }
+  return urls;
+}
+
+/** How many of the tiles are kept already. */
+export async function countKept(urls: string[]): Promise<number> {
+  if (!canKeepOffline() || urls.length === 0) return 0;
+  if (!(await caches.has(TILE_CACHE))) return 0;
+  const cache = await caches.open(TILE_CACHE);
+  const kept = new Set((await cache.keys()).map(r => r.url));
+  return urls.filter(u => kept.has(u)).length;
 }
