@@ -44,6 +44,7 @@
     html { -webkit-text-size-adjust: 100%; }
     body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
     a { color: var(--accent); }
+    a:focus-visible { outline: 3px solid #38bdf8; outline-offset: 2px; }
     .wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
     header.top { background: var(--hero-bg); color: var(--hero-text); }
     header.top .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; max-width: 1120px; margin: 0 auto; }
@@ -56,20 +57,29 @@
     .btn-store { background: #000; color: #fff; border-color: #475569; min-width: 190px; flex-direction: column; gap: 0; line-height: 1.2; padding: 8px 18px; }
     .btn-store small { font-weight: 400; font-size: 12px; opacity: .8; }
     .btn-store[aria-disabled="true"] { opacity: .7; cursor: default; }
+    header.top .btn { white-space: nowrap; }
+    @media (max-width: 480px) {
+      header.top .btn { padding: 10px 14px; font-size: .9rem; }
+      .brand { font-size: .95rem; line-height: 1.2; }
+      .btn-store { flex: 1 1 0; min-width: 0; padding: 8px 10px; }
+    }
     .hero { background: var(--hero-bg); color: var(--hero-text); padding: 32px 0 56px; overflow: hidden; }
     .hero-grid { display: grid; gap: 32px; align-items: center; }
     @media (min-width: 860px) { .hero-grid { grid-template-columns: 1.1fr .9fr; } }
     .hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.02em; }
     .hero p.lead { font-size: 1.15rem; color: var(--hero-muted); margin: 0 0 24px; max-width: 36rem; }
     .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .actions-more { margin-top: 12px; }
     .note { margin-top: 14px; font-size: .9rem; color: var(--hero-muted); }
-    .phones { display: flex; gap: 16px; justify-content: center; }
-    .phones img { width: min(46%, 240px); height: auto; border-radius: 22px; border: 6px solid #1e293b; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
-    .phones img:nth-child(2) { margin-top: 40px; }
+    .devices { position: relative; width: 100%; max-width: 440px; margin: 0 auto; padding: 0 48px 28px 0; }
+    .devices img { display: block; height: auto; border: 6px solid #1e293b; box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+    .devices .tablet { width: 100%; border-radius: 22px; }
+    .devices .phone { position: absolute; right: 0; bottom: 0; width: 32%; border-radius: 18px; aspect-ratio: 540 / 862; object-fit: cover; }
     section.block { padding: 56px 0; }
     section.block h2 { font-size: 1.8rem; margin: 0 0 8px; letter-spacing: -0.01em; }
     section.block p.sub { color: var(--muted); margin: 0 0 28px; max-width: 42rem; }
     .features { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+    @media (min-width: 860px) { .features { grid-template-columns: repeat(3, 1fr); } }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
     .card h3 { margin: 0 0 8px; font-size: 1.1rem; }
     .card ul { margin: 0; padding-left: 18px; color: var(--muted); }
@@ -77,13 +87,22 @@
     .chip { display: inline-block; background: var(--chip); color: var(--chip-text); font-size: .75rem; font-weight: 700; letter-spacing: .04em;
       text-transform: uppercase; border-radius: 999px; padding: 2px 10px; margin-bottom: 10px; }
     .shots { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; scroll-snap-type: x mandatory; }
-    .shots figure { margin: 0; flex: 0 0 auto; width: 220px; scroll-snap-align: start; }
-    .shots img { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--border); display: block; }
+    .shots figure { margin: 0; flex: 0 0 auto; width: min(72vw, 260px); scroll-snap-align: start; }
+    .shots img { width: 100%; height: auto; aspect-ratio: 1000 / 1480; object-fit: cover; object-position: 0 43%;
+      border-radius: 16px; border: 1px solid var(--border); display: block; }
     .shots figcaption { font-size: .9rem; color: var(--muted); margin-top: 8px; }
+    .shots figcaption b { display: block; color: var(--text); }
+    @media (min-width: 860px) {
+      .shots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px 20px; overflow: visible; padding: 0; }
+      .shots figure { width: auto; }
+    }
+    .credits { color: var(--muted); font-size: .85rem; margin: 20px 0 0; }
+    section.block.follow { padding-top: 0; }
     .cta { text-align: center; }
+    section.block.cta p.sub { margin-left: auto; margin-right: auto; }
     .cta .actions { justify-content: center; }
     .cta .btn-ghost { color: var(--text); border-color: var(--border); }
-    .disclaimer { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; color: var(--muted); font-size: .95rem; }
+    .disclaimer { margin: 28px 0 0; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; color: var(--muted); font-size: .95rem; }
     footer { border-top: 1px solid var(--border); padding: 28px 0 40px; color: var(--muted); font-size: .9rem; }
     footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; }
     footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
@@ -110,14 +129,14 @@
             <a class="btn btn-store" id="app-store" aria-disabled="true"><small>Coming soon on the</small>App Store</a>
             <a class="btn btn-store" id="google-play" aria-disabled="true"><small>Coming soon on</small>Google Play</a>
           </div>
-          <div class="actions" style="margin-top:12px">
+          <div class="actions actions-more">
             <a class="btn btn-ghost" href="/plan/">Plan in your browser now →</a>
           </div>
           <p class="note">No account needed to plan. Sign in to keep your aircraft, routes and flights.</p>
         </div>
-        <div class="phones" aria-hidden="true">
-          <img src="/img/01-navigation-approach.jpg" alt="" width="540" height="960">
-          <img src="/img/02-map-planner.jpg" alt="" width="540" height="960">
+        <div class="devices">
+          <img class="tablet" src="/img/ipad-navigation.webp" alt="Navigation mode on an iPad: the route on a moving map, with a horizon and the profile" width="1000" height="1480" fetchpriority="high">
+          <img class="phone" src="/img/01-navigation-approach.jpg" alt="Navigation mode on a phone, on the way in to land" width="540" height="960">
         </div>
       </div>
     </section>
@@ -140,7 +159,7 @@
             <span class="chip">Route and weather</span>
             <h3>The route, with the weather on it</h3>
             <ul>
-              <li>Full-screen map planner: tap for airspace and waypoints</li>
+              <li>Tap two airports for a suggested VFR route, around airspace and known obstacles where practical</li>
               <li>METAR and TAF decoded, the runway for the wind, crosswind</li>
               <li>Wind and cloud at your altitude, and a nav log</li>
             </ul>
@@ -151,7 +170,8 @@
             <ul>
               <li>Each airspace on the way: what it needs and its frequency</li>
               <li>Swedish VFR NOTAMs, with temporary restricted areas</li>
-              <li>Obstacles and terrain on a profile of the flight</li>
+              <li>Height above ground along the route, with low-height warnings</li>
+              <li>Obstacles from the Swedish AIP; elsewhere unofficial and incomplete (openAIP)</li>
             </ul>
           </div>
           <div class="card">
@@ -167,9 +187,10 @@
             <span class="chip">Navigation mode</span>
             <h3>A moving map that speaks up</h3>
             <ul>
-              <li>Airspace ahead, traffic, terrain, fuel and daylight, spoken</li>
+              <li>Spoken warnings, such as airspace, traffic, terrain and fuel</li>
+              <li>Height above ground, and a horizon worked out from the GPS</li>
               <li>Nearest fields within glide and an emergency page</li>
-              <li>Works offline along your route</li>
+              <li>Your route's map kept for offline use (live traffic needs a connection)</li>
             </ul>
           </div>
           <div class="card">
@@ -185,29 +206,39 @@
       </div>
     </section>
 
-    <section class="block" style="padding-top:0">
+    <section class="block follow">
       <div class="wrap">
         <h2>See it</h2>
-        <p class="sub">From the loading to the debrief.</p>
-        <div class="shots">
-          <figure><img src="/img/02-map-planner.jpg" alt="The map planner with airspace and a waypoint" width="540" height="960" loading="lazy"><figcaption>Map planner</figcaption></figure>
-          <figure><img src="/img/04-enroute-profile.jpg" alt="The route profile with terrain, airspace and obstacles" width="540" height="960" loading="lazy"><figcaption>Route profile</figcaption></figure>
-          <figure><img src="/img/05-cg-envelope.jpg" alt="Weight and balance against the CG envelope" width="540" height="960" loading="lazy"><figcaption>CG envelope</figcaption></figure>
-          <figure><img src="/img/01-navigation-approach.jpg" alt="Navigation mode on approach with the airspace and runway" width="540" height="960" loading="lazy"><figcaption>Navigation mode</figcaption></figure>
-          <figure><img src="/img/07-emergency-glide.jpg" alt="The emergency page with fields within glide" width="540" height="960" loading="lazy"><figcaption>Emergency and glide</figcaption></figure>
-          <figure><img src="/img/08-debriefing-pack-exit-flight.jpg" alt="The debriefing pack after landing" width="540" height="960" loading="lazy"><figcaption>Debriefing pack</figcaption></figure>
+        <p class="sub">From the loading to the debrief, on a tablet or a phone.</p>
+        <div class="shots" role="region" aria-label="Screenshots" tabindex="0">
+          <figure><img src="/img/ipad-weight-balance.webp" alt="Takeoff and landing weight and CG inside the envelope" width="1000" height="1480" loading="lazy"><figcaption><b>Weight and balance</b>Takeoff and landing against the limits</figcaption></figure>
+          <figure><img src="/img/ipad-map-planner.webp" alt="The full-screen map planner with a route through reporting points" width="1000" height="1480" loading="lazy"><figcaption><b>Map planner</b>Tap to plan, drag to change</figcaption></figure>
+          <figure><img src="/img/ipad-weather.webp" alt="Decoded weather for departure and arrival with the best runway" width="1000" height="1480" loading="lazy"><figcaption><b>Weather and runways</b>METAR and TAF, and the runway for the wind</figcaption></figure>
+          <figure><img src="/img/ipad-profile.webp" alt="The route from the side with cloud, terrain, airspace and a NOTAM" width="1000" height="1480" loading="lazy"><figcaption><b>Route profile</b>Terrain, cloud and airspace from the side</figcaption></figure>
+          <figure><img src="/img/ipad-traffic.webp" alt="The map turned to the track in a turn, with airspace, traffic and a horizon" width="1000" height="1480" loading="lazy"><figcaption><b>Navigation mode</b>Track up, with airspace and traffic</figcaption></figure>
+          <figure><img src="/img/ipad-horizon.webp" alt="A GPS horizon as the main view with the map in the corner and a level-off warning" width="1000" height="1480" loading="lazy"><figcaption><b>Horizon view</b>From the GPS, with the map in the corner</figcaption></figure>
+          <figure><img src="/img/07-emergency-glide.jpg" alt="The emergency page listing the nearest airfields" width="540" height="960" loading="lazy"><figcaption><b>Emergency</b>The nearest fields, and which are within glide</figcaption></figure>
+          <figure><img src="/img/08-debriefing-pack-exit-flight.jpg" alt="The debriefing pack with the times of the flight" width="540" height="960" loading="lazy"><figcaption><b>Debriefing</b>Times, track and altitude</figcaption></figure>
         </div>
+        <p class="credits">
+          Example screens, some from the demo flight: not for navigation. Maps ©
+          <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors and
+          <a href="https://protomaps.com">Protomaps</a>; airspace ©
+          <a href="https://www.openaip.net">openAIP</a> (CC BY-NC 4.0); traffic from
+          <a href="https://adsb.lol">adsb.lol</a> (ODbL); forecast from
+          <a href="https://open-meteo.com">Open-Meteo</a> (CC BY 4.0); METAR and TAF from NOAA; Swedish AIP data and NOTAMs from LFV.
+        </p>
       </div>
     </section>
 
-    <section class="block cta" style="padding-top:0">
+    <section class="block follow cta">
       <div class="wrap">
         <h2>Free to use</h2>
-        <p class="sub" style="margin-left:auto;margin-right:auto">Plan in the browser today; the iPhone, iPad and Android apps add the moving map in the cockpit.</p>
+        <p class="sub">Plan in the browser today; the iPhone, iPad and Android apps add the moving map in the cockpit.</p>
         <div class="actions">
           <a class="btn btn-primary" href="/plan/">Open the planner</a>
         </div>
-        <p class="disclaimer" style="margin-top:28px;text-align:left">
+        <p class="disclaimer">
           Flight Planning Tool is a planning and situational-awareness aid, not certified navigation equipment.
           You remain responsible for your flight: check your aircraft's POH, the AIP, official charts, NOTAMs and an
           official weather briefing before every flight.
