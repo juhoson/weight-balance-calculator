@@ -72,5 +72,16 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>google-sign-in</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.174375176210-udq1qoi5d2bi5ai6dd29g203motol8qf</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
