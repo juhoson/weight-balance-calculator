@@ -17,6 +17,7 @@ import { useAuth } from '../../api/useAuth';
 import { fixesAiracText, fixesNear, fixesOutOfDate } from '../../lib/swedenFixes';
 import { navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
+import { useVoiceWarnings } from '../../lib/settings';
 import { AIRSPACE_MAX_ZOOM, basemapCovers, canKeepOffline, keepOffline, offlineUrls, type OfflineProgress } from '../../lib/offlineMap';
 import type { AirportInfo, AirspaceView, RouteWeather } from '../../types/route';
 import type { RouteReportingPoint } from '../../lib/useRouteWeather';
@@ -107,7 +108,6 @@ const SHOW_HUD_KEY = 'nav.showHud';
 const SHOW_PROFILE_KEY = 'nav.showProfile';
 const TRACK_UP_KEY = 'nav.trackUp';
 const SHOW_TRAFFIC_KEY = 'nav.showTraffic';
-const VOICE_KEY = 'nav.voice';
 const STATUS_OPEN_KEY = 'nav.statusOpen';
 /** The trend line's ticks: where the aircraft will be in this many minutes. */
 const TREND_MINUTES = [1, 2, 3];
@@ -1057,7 +1057,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
 
   /** Starts, the terms accepted first: saved to the account, and on this device in case there's no connection. */
   // Spoken warnings: each said once when it appears (again if it goes and comes back).
-  const [voiceOn, toggleVoice] = useShown(VOICE_KEY, true);
+  // Kept with the account (Profile → Settings) when signed in, so it follows the pilot.
+  const [voiceOn, setVoiceOn] = useVoiceWarnings();
+  const toggleVoice = () => setVoiceOn(!voiceOn);
   // The corner status in words, or as icons: icons on a phone unless the pilot chose otherwise.
   const [statusOpen, toggleStatusOpen] = useShown(STATUS_OPEN_KEY, typeof window === 'undefined' || window.innerWidth >= 640);
   const spoken: Array<{ key: string; message: Clip[] }> = [];

@@ -21,6 +21,16 @@ export interface SessionUser {
   hasPassword?: boolean;
   /** The navigation mode's terms the user accepted (see lib/navTerms); null or missing = not yet. */
   navTermsVersion?: number | null;
+  /** News by email: null = not asked yet; missing = an older copy of the profile (don't ask on it). */
+  marketingOptIn?: boolean | null;
+  /** The app's settings kept with the account (lib/settings); null or missing = the defaults. */
+  settings?: UserSettings | null;
+}
+
+/** The settings that follow the pilot from device to device. */
+export interface UserSettings {
+  /** Spoken warnings in navigation mode (on unless turned off). */
+  voice?: boolean;
 }
 
 export interface AuthProviders {
@@ -182,8 +192,8 @@ class Session {
     this.clear(null);
   }
 
-  async register(email: string, password: string, displayName: string, clubId?: number): Promise<SessionUser> {
-    return this.start(await postAuth('register', { email, password, displayName, clubId }), 'Could not create the account.');
+  async register(email: string, password: string, displayName: string, clubId?: number, marketingOptIn?: boolean): Promise<SessionUser> {
+    return this.start(await postAuth('register', { email, password, displayName, clubId, marketingOptIn }), 'Could not create the account.');
   }
 
   private async start(response: Response, fallback: string): Promise<SessionUser> {

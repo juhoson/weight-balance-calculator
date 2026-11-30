@@ -1,8 +1,9 @@
 import React from 'react';
-import { CheckCircle2, Loader2, Trash2, UserRound, Users } from 'lucide-react';
+import { CheckCircle2, Loader2, Settings, Trash2, UserRound, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/Card';
 import { Button } from '../ui/Button';
-import { joinClub, leaveClub } from '../../api/backend';
+import { chooseMarketing, joinClub, leaveClub } from '../../api/backend';
+import { useVoiceWarnings } from '../../lib/settings';
 import { useAuth } from '../../api/useAuth';
 import { session } from '../../api/session';
 import { useMyClubs } from '../../lib/useMyClubs';
@@ -67,6 +68,8 @@ const ProfilePage: React.FC<{ openDelete?: boolean; onDeleted?: () => void }> = 
           </dl>
         </CardContent>
       </Card>
+
+      <SettingsCard/>
 
       <Card>
         <CardHeader className="space-y-1">
@@ -133,6 +136,39 @@ const ProfilePage: React.FC<{ openDelete?: boolean; onDeleted?: () => void }> = 
 
       <DeleteAccount initiallyOpen={openDelete} onDeleted={() => { setDeleted(true); onDeleted?.(); }}/>
     </div>
+  );
+};
+
+/** Settings kept with the account, so they follow the pilot to every device. */
+const SettingsCard: React.FC = () => {
+  const { user } = useAuth();
+  const [voice, setVoice] = useVoiceWarnings();
+  const [error, setError] = React.useState<string | null>(null);
+  const news = async (optIn: boolean) => {
+    setError(null);
+    try { await chooseMarketing(optIn); } catch { setError('Could not save: try again with a connection.'); }
+  };
+  const row = 'flex items-start gap-3 text-sm';
+  return (
+    <Card>
+      <CardHeader className="space-y-1">
+        <CardTitle className="flex items-center gap-2"><Settings className="h-5 w-5 text-blue-600"/> Settings</CardTitle>
+        <p className="text-sm text-muted-foreground">Kept with your account, on every device you sign in on.</p>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <label className={row}>
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={voice} onChange={e => setVoice(e.target.checked)}/>
+          <span><span className="font-medium">Spoken warnings</span>
+            <span className="block text-muted-foreground">In navigation mode: traffic, terrain, airspace, fuel and the like. Also the VOX button there.</span></span>
+        </label>
+        <label className={row}>
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={!!user?.marketingOptIn} onChange={e => news(e.target.checked)}/>
+          <span><span className="font-medium">News by email</span>
+            <span className="block text-muted-foreground">Now and then: new features and tips. Every email has a link to stop.</span></span>
+        </label>
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      </CardContent>
+    </Card>
   );
 };
 

@@ -8,6 +8,7 @@ import {Button} from './components/ui/Button';
 import AccountMenu from './components/auth/AccountMenu';
 import ZuluClock from './components/ZuluClock';
 import SignedOutNotice from './components/auth/SignedOutNotice';
+import AccountSync from './components/auth/AccountSync';
 import ResetPasswordDialog from './components/auth/ResetPasswordDialog';
 import AdminTabs from './components/admin/AdminTabs';
 import ProfilePage from './components/profile/ProfilePage';
@@ -90,6 +91,7 @@ function App() {
         </header>
         <main className="mx-auto max-w-7xl px-4 py-5 sm:py-6">
           <SignedOutNotice />
+          <AccountSync />
           <ResetPasswordDialog />
           {shown === 'admin' && adminAccess && <AdminTabs access={adminAccess} />}
           {accountDeleted && (

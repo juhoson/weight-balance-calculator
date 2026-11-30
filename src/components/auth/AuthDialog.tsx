@@ -39,6 +39,8 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ open, onOpenChange, initialMode
   const [resetSentTo, setResetSentTo] = React.useState<string | null>(null);
   const [clubs, setClubs] = React.useState<ClubName[]>([]);
   const [clubId, setClubId] = React.useState('');
+  // News by email: asked, never ticked for the user.
+  const [news, setNews] = React.useState(false);
 
   React.useEffect(() => {
     if (open) {
@@ -76,7 +78,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ open, onOpenChange, initialMode
         return;
       }
       if (register) {
-        await session.register(email.trim(), password, displayName.trim(), clubId ? Number(clubId) : undefined);
+        await session.register(email.trim(), password, displayName.trim(), clubId ? Number(clubId) : undefined, news);
       } else {
         await session.signIn(email.trim(), password);
       }
@@ -171,6 +173,12 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ open, onOpenChange, initialMode
               </select>
               <p className="text-xs text-muted-foreground">Shows the club&apos;s aircraft. You can change this later under Profile.</p>
             </div>
+          )}
+          {register && (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4" checked={news} onChange={e => setNews(e.target.checked)}/>
+              <span>Send me news about new features and tips now and then (unsubscribe any time)</span>
+            </label>
           )}
           {!register && (
             <button type="button" className="text-sm text-blue-600 hover:underline dark:text-blue-400"

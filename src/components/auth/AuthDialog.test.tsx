@@ -64,7 +64,22 @@ it('creates an account from the register mode', async () => {
   await user.type(screen.getByLabelText('Password'), 'long enough');
   await user.click(screen.getByRole('button', { name: 'Create account' }));
 
-  await waitFor(() => expect(register).toHaveBeenCalledWith('new@example.com', 'long enough', 'New Pilot', undefined));
+  await waitFor(() => expect(register).toHaveBeenCalledWith('new@example.com', 'long enough', 'New Pilot', undefined, false));
+});
+
+it('news by email is asked with an unticked box, and sent when ticked', async () => {
+  const user = setupUser();
+  register.mockResolvedValue({ id: 2, email: 'new@example.com', displayName: 'New Pilot' });
+  render(<AuthDialog open onOpenChange={jest.fn()} />);
+  await user.click(screen.getByRole('button', { name: 'Create an account' }));
+  const box = screen.getByRole('checkbox', { name: /Send me news/ });
+  expect(box).not.toBeChecked();
+  await user.type(screen.getByLabelText('Name'), 'New Pilot');
+  await user.type(screen.getByLabelText('Email'), 'new@example.com');
+  await user.type(screen.getByLabelText('Password'), 'long enough');
+  await user.click(box);
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await waitFor(() => expect(register).toHaveBeenCalledWith('new@example.com', 'long enough', 'New Pilot', undefined, true));
 });
 
 it('asks which club you fly with when registering', async () => {
@@ -80,7 +95,7 @@ it('asks which club you fly with when registering', async () => {
   await user.selectOptions(await screen.findByLabelText('Which club do you fly with?'), 'Club B');
   await user.click(screen.getByRole('button', { name: 'Create account' }));
 
-  await waitFor(() => expect(register).toHaveBeenCalledWith('new@example.com', 'long enough', 'New Pilot', 20));
+  await waitFor(() => expect(register).toHaveBeenCalledWith('new@example.com', 'long enough', 'New Pilot', 20, false));
 });
 
 it('sends a reset link from "Forgot password?" without revealing whether the account exists', async () => {

@@ -1,4 +1,4 @@
-import { authFetch, session, type SessionUser } from './session';
+import { authFetch, session, type SessionUser, type UserSettings } from './session';
 import type {
   AirframeImportRequest,
   AirframeView,
@@ -152,6 +152,27 @@ export function fetchAerodrome(code: string): Promise<AerodromeInfo> {
 /** An aerodrome's runways, taxiways, aprons and holding positions (OpenStreetMap). Public. */
 export function fetchAirportLayout(code: string): Promise<AirportLayout> {
   return request<AirportLayout>(`/api/airports/${encodeURIComponent(code)}/layout`);
+}
+
+/** The signed-in user as the server has it now (settings and choices made on other devices). */
+export async function fetchMe(): Promise<SessionUser> {
+  const user = await request<SessionUser>('/api/users/me');
+  session.updateUser(user);
+  return user;
+}
+
+/** The user's yes or no to news by email. */
+export async function chooseMarketing(optIn: boolean): Promise<SessionUser> {
+  const user = await request<SessionUser>('/api/users/me/marketing', { method: 'PUT', body: JSON.stringify({ optIn }) });
+  session.updateUser(user);
+  return user;
+}
+
+/** Keeps the app's settings with the account (replaced whole). */
+export async function saveSettings(settings: UserSettings): Promise<SessionUser> {
+  const user = await request<SessionUser>('/api/users/me/settings', { method: 'PUT', body: JSON.stringify({ settings }) });
+  session.updateUser(user);
+  return user;
 }
 
 /** The signed-in user accepts the navigation mode's terms; the account (and this device) keeps it. */
