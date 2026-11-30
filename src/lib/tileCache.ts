@@ -14,7 +14,7 @@ const DATA_CACHE = 'nav-data-v1';
 /** The network gets this long before the kept copy is used. */
 const NETWORK_MS = 5000;
 const TILE = /\/api\/map\/(base|airspace)\/\d+\/\d+\/\d+\.(mvt|png)$/;
-const ROUTE_DATA = /\/api\/(map\/(status|airspaces|here|area|aerodrome\/)|airports(\/|$)|weather\/route$)/;
+const ROUTE_DATA = /\/api\/(map\/(status|obstacles\/|airspaces|here|area|aerodrome\/)|airports(\/|$)|weather\/route$)/;
 
 const hasCaches = () => typeof caches !== 'undefined';
 

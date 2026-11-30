@@ -84,7 +84,7 @@ NAVIGATION MODE (VFR aid)
 • The route's map kept on the device, for flying without a connection
 • Block times from the GPS (off block, takeoff, landing, on block), a debriefing pack and your track as KML
 
-Coverage: weather and the map work worldwide. Airspace comes from openAIP. IFR fixes, navaids, obstacles and the Sweden Control frequencies come from the Swedish AIP.
+Coverage: weather and the map work worldwide. Airspace comes from openAIP. IFR fixes, navaids and the Sweden Control frequencies come from the Swedish AIP. Obstacles come from the Swedish AIP in Sweden and from openAIP (OpenStreetMap, unofficial and incomplete) elsewhere.
 
 IMPORTANT
 Flight Planning Tool is a planning and situational-awareness aid, not certified navigation equipment. You remain responsible for your flight: check your aircraft's POH, the AIP, official charts, NOTAMs and an official weather briefing before every flight.

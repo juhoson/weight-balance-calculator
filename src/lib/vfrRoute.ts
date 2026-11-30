@@ -1,5 +1,5 @@
 import { adviceFor, type AirspaceCheck, altitudeAlong, checkCrossings, crossingsAlong, stillAirProfile } from './airspace';
-import { type Obstacle as TallObstacle, OBSTACLE_MARGIN_FT, obstaclesAlong } from './obstacles';
+import { heightUnknown, type Obstacle as TallObstacle, obstacleKey, OBSTACLE_MARGIN_FT, obstaclesAlong } from './obstacles';
 import { distanceNm, type RoutePosition } from './openMeteo';
 import { extraNm, suggestReportingPoints } from './reportingRoute';
 import { parsePosition, positionCode } from './routePoint';
@@ -22,7 +22,7 @@ const CLEAR_NM = 0.5;
 /** Each turning point costs as much as this many NM, so the route has few. */
 const TURN_COST_NM = 1;
 /** How much further to fly rather than go through one of these. */
-const DETOUR_NM = { prohibited: 10_000, restricted: 60, clearance: 15, obstacle: 8 };
+const DETOUR_NM = { prohibited: 10_000, restricted: 60, clearance: 15, obstacle: 8, unknownObstacle: 3 };
 /** An obstacle this close to the route without the clearance over it is gone around, with those this close to it (a wind farm). */
 const OBSTACLE_NEAR_NM = 0.5;
 const CLUSTER_NM = 1.5;
@@ -50,7 +50,7 @@ export interface VfrRoutePlan {
   remaining: AirspaceCheck[];
   /** False when the airspace couldn't be had: then nothing is avoided. */
   airspaceChecked: boolean;
-  /** False when the obstacles couldn't be had. */
+  /** False when not all the obstacles could be had. */
   obstaclesChecked: boolean;
   /** How many obstacles it goes around that it would otherwise pass too close to. */
   obstaclesAvoided: number;
@@ -212,8 +212,8 @@ export async function planVfrRoute(departure: Place, arrival: Place, opts: {
   reportingPoints: RouteReportingPoint[];
   cruiseFt: number;
   maxWaypoints: number;
-  /** The known masts, wind turbines and so on; null when they couldn't be had. */
-  obstacles: TallObstacle[] | null;
+  /** The known masts, wind turbines and so on near a route, and whether that's all of them. */
+  fetchObstacles: (route: RoutePosition[]) => Promise<{ obstacles: TallObstacle[]; complete: boolean }>;
   fetchAirspaces: (route: RoutePosition[]) => Promise<AirspaceView[]>;
 }): Promise<VfrRoutePlan> {
   const direct = distanceNm(departure.lat, departure.lon, arrival.lat, arrival.lon);
@@ -231,10 +231,12 @@ export async function planVfrRoute(departure: Place, arrival: Place, opts: {
     return checkCrossings(crossingsAlong(route, airspaces), altitudeAlong(p), [p.tocNm, p.todNm],
       Math.max(fieldFt.departure, fieldFt.arrival), { totalNm, fieldFt: fieldFt.arrival });
   };
+  let tall: TallObstacle[] = [];
+  let obstaclesChecked = false;
   /** The obstacles the route passes too close to, away from its airfields. */
   const tooClose = (route: Place[]) => {
     const p = profileOf(route);
-    return obstaclesAlong(opts.obstacles ?? [], route, altitudeAlong(p), OBSTACLE_NEAR_NM)
+    return obstaclesAlong(tall, route, altitudeAlong(p), OBSTACLE_NEAR_NM)
       .filter(o => o.clearanceFt < OBSTACLE_MARGIN_FT && o.alongNm > FIELD_NM && o.alongNm < p.totalNm - FIELD_NM);
   };
   const result = (route: Place[], rest: Omit<VfrRoutePlan, 'via' | 'extraNm'>): VfrRoutePlan => {
@@ -248,7 +250,6 @@ export async function planVfrRoute(departure: Place, arrival: Place, opts: {
   const obstacles = new Map<string, Obstacle>();
   const groups: Obstacle[] = [];
   const grouped = new Set<string>();
-  const idOf = (o: TallObstacle) => `${o.lat},${o.lon},${o.topFt}`;
   let closeAtFirst: string[] = [];
   let route = fixed;
   let checks: AirspaceCheck[] = [];
@@ -256,24 +257,28 @@ export async function planVfrRoute(departure: Place, arrival: Place, opts: {
   try {
     // Only airspace near the line is sent, so each new line's is asked for before it's trusted.
     for (let round = 0; ; round++) {
-      (await opts.fetchAirspaces(route)).forEach(a => known.set(a.id, a));
+      const [near, found] = await Promise.all([opts.fetchAirspaces(route), opts.fetchObstacles(route)]);
+      near.forEach(a => known.set(a.id, a));
+      // As near this route: all that counts for it.
+      tall = found.obstacles;
+      obstaclesChecked = found.complete;
       checks = check(route, Array.from(known.values()));
       const fresh = checks.filter(c => worthAvoiding(c) && !obstacles.has(c.airspace.id));
       if (round === 0) inTheWay = fresh.map(c => c.airspace.id);
-      const near = tooClose(route);
-      if (round === 0) closeAtFirst = near.map(idOf);
-      const freshNear = near.filter(o => !grouped.has(idOf(o)));
+      const close = tooClose(route);
+      if (round === 0) closeAtFirst = close.map(obstacleKey);
+      const freshNear = close.filter(o => !grouped.has(obstacleKey(o)));
       if ((!fresh.length && !freshNear.length) || round >= MAX_ROUNDS) break;
       fresh.forEach(c => obstacles.set(c.airspace.id, airspaceObstacle(c.airspace, to)));
       freshNear.forEach(o => {
-        if (grouped.has(idOf(o))) return;
-        const members = cluster(o, (opts.obstacles ?? []).filter(t => o.plannedFt - t.topFt < OBSTACLE_MARGIN_FT));
-        members.forEach(m => grouped.add(idOf(m)));
+        if (grouped.has(obstacleKey(o))) return;
+        const members = cluster(o, tall.filter(t => o.plannedFt - t.topFt < OBSTACLE_MARGIN_FT));
+        members.forEach(m => grouped.add(obstacleKey(m)));
         groups.push(obstacle(hull(members.flatMap(m => {
           const [x, y] = to(m.lat, m.lon);
           const r = OBSTACLE_RADIUS_NM;
           return [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]] as XY[];
-        })), DETOUR_NM.obstacle));
+        })), members.every(heightUnknown) ? DETOUR_NM.unknownObstacle : DETOUR_NM.obstacle));
       });
       const all = [...Array.from(obstacles.values()), ...groups];
       const next = fixed.flatMap((p, i) => {
@@ -294,10 +299,10 @@ export async function planVfrRoute(departure: Place, arrival: Place, opts: {
   }
   const remaining = checks.filter(c => worthAvoiding(c) || (c.status === 'inside' && adviceFor(c.airspace).severity !== 'info'))
     .filter((c, i, all) => all.findIndex(d => d.airspace.id === c.airspace.id) === i);
-  const stillClose = new Set(tooClose(route).map(idOf));
+  const stillClose = new Set(tooClose(route).map(obstacleKey));
   const avoided = inTheWay.filter(id => !remaining.some(c => c.airspace.id === id))
     .map(id => known.get(id)?.name ?? id);
   return result(route, { avoided: avoided.filter((n, i) => avoided.indexOf(n) === i), remaining, airspaceChecked: true,
-    obstaclesChecked: opts.obstacles !== null,
+    obstaclesChecked,
     obstaclesAvoided: closeAtFirst.filter(id => !stillClose.has(id)).length });
 }

@@ -11,7 +11,8 @@ import { type Navaid, navaidPopup, navaidsIn, navaidSvg, navaidText } from '../.
 import { labelsByZoom } from '../../lib/mapLabels';
 import { type DepartureClimb, departureClimbLabel } from '../../lib/departure';
 import type { ArrivalPlan } from '../../lib/arrival';
-import { loadObstacles, obstaclePopup, obstaclesIn, obstacleSvg, obstacleText } from '../../lib/obstacles';
+import { cellsIn, loadCell } from '../../lib/worldObstacles';
+import { loadObstacles, type Obstacle, obstaclePopup, obstaclesIn, obstacleSvg, obstacleText } from '../../lib/obstacles';
 import { courseDeg, distanceNm } from '../../lib/openMeteo';
 
 export interface MapAirport {
@@ -59,6 +60,8 @@ const SHOW_OBSTACLE_KEY = 'map.showObstacles';
 const obstaclesWanted = () => { try { return localStorage.getItem(SHOW_OBSTACLE_KEY) !== 'no'; } catch { return true; } };
 /** From this zoom in the obstacles show (thousands of wind turbines further out). */
 const OBSTACLE_ZOOM = 9;
+/** Those outside Sweden from here: Germany alone has 30,000. */
+const WORLD_OBSTACLE_ZOOM = 10;
 const navaidsWanted = () => { try { return localStorage.getItem(SHOW_NAVAID_KEY) !== 'no'; } catch { return true; } };
 /** From this zoom in the navaids show (there are few: about 40 in Sweden). */
 const NAVAID_ZOOM = 6;
@@ -209,7 +212,7 @@ const RouteMap: React.FC<RouteMapProps> = ({
     const navaids = L.layerGroup();
     overlays.Navaids = navaids;
     if (navaidsWanted()) navaids.addTo(map);
-    // The AIP's obstacles of 100 m or more in view, close in; tap one for its height.
+    // The obstacles in view (Sweden's of 100 m or more from the AIP, the others from openAIP), close in; tap one for its height.
     const obstacleLayer = L.layerGroup();
     overlays.Obstacles = obstacleLayer;
     if (obstaclesWanted()) obstacleLayer.addTo(map);
@@ -233,17 +236,24 @@ const RouteMap: React.FC<RouteMapProps> = ({
       navaidsIn(b.getSouth(), b.getWest(), b.getNorth(), b.getEast()).forEach(n => navaidMarker(n).addTo(navaids));
     };
     map.on('moveend', drawNavaids);
+    /** Counts the drawings, so what loads for an earlier view isn't drawn on this one. */
+    let drawing = 0;
     const drawObstacles = () => {
-      if (!map.hasLayer(obstacleLayer) || map.getZoom() < OBSTACLE_ZOOM) { obstacleLayer.clearLayers(); return; }
-      loadObstacles().then(({ obstacles, dates }) => {
-        obstacleLayer.clearLayers();
-        if (!map.hasLayer(obstacleLayer) || map.getZoom() < OBSTACLE_ZOOM) return;
-        const b = map.getBounds().pad(0.1);
+      const n = ++drawing;
+      obstacleLayer.clearLayers();
+      if (!map.hasLayer(obstacleLayer) || map.getZoom() < OBSTACLE_ZOOM) return;
+      const b = map.getBounds().pad(0.1);
+      const draw = (obstacles: Obstacle[], dates?: Parameters<typeof obstaclePopup>[1]) => {
+        if (n !== drawing || !mapRef.current) return;
         obstaclesIn(obstacles, b.getSouth(), b.getWest(), b.getNorth(), b.getEast()).forEach(o => L.marker([o.lat, o.lon], {
           icon: L.divIcon({ className: 'obstacle-marker', iconSize: [22, 22], html: obstacleSvg(o) }), keyboard: false,
           bubblingMouseEvents: false, title: obstacleText(o),
         }).bindPopup(obstaclePopup(o, dates), { className: 'navaid-popup' }).addTo(obstacleLayer));
-      }, () => undefined);
+      };
+      loadObstacles().then(({ obstacles, dates }) => draw(obstacles, dates), () => undefined);
+      if (map.getZoom() >= WORLD_OBSTACLE_ZOOM) {
+        cellsIn(b.getSouth(), b.getWest(), b.getNorth(), b.getEast()).forEach(c => loadCell(c).then(list => draw(list), () => undefined));
+      }
     };
     map.on('moveend', drawObstacles);
     const fixesSwitched = (e: L.LayersControlEvent) => {
@@ -316,6 +326,8 @@ const RouteMap: React.FC<RouteMapProps> = ({
     return () => {
       // Removing the map ends a pan under way, which would ask again for a map that's gone.
       map.off('moveend', loadArea);
+      map.off('moveend', drawObstacles);
+      drawing = -1;
       clearTimeout(timer);
       asked = -1;
       resized?.disconnect();

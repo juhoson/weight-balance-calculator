@@ -1,7 +1,7 @@
 import React from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { enroute, type HeightPoint, lowestHeight, lowStretches, type LowStretch } from '../../lib/heightAboveGround';
-import { OBSTACLE_MARGIN_FT, obstacleKind, type RouteObstacle } from '../../lib/obstacles';
+import { heightUnknown, OBSTACLE_MARGIN_FT, obstacleKind, type RouteObstacle } from '../../lib/obstacles';
 
 /** The route's planned path against the ground and the obstacles, as it is now. */
 export interface RouteClearance {
@@ -10,6 +10,7 @@ export interface RouteClearance {
   terrain: 'loading' | 'ok' | 'failed';
   obstacles: RouteObstacle[];
   obstaclesFailed: boolean;
+  obstaclesLoading?: boolean;
 }
 
 const ft = (n: number) => Math.round(n).toLocaleString('en');
@@ -28,11 +29,14 @@ export const LowRouteWarning: React.FC<{ clearance: RouteClearance }> = ({ clear
   const low = lowStretches(c.heights, c.totalNm);
   const worst = low.reduce<LowStretch | null>((w, s) => (!w || s.lowest.aglFt < w.lowest.aglFt ? s : w), null);
   // Least clearance first.
-  const close = c.obstacles.filter(o => o.offNm <= MAP_OBSTACLE_NM && o.clearanceFt < OBSTACLE_MARGIN_FT);
-  if (!worst && close.length === 0 && c.terrain !== 'failed' && !c.obstaclesFailed) {
+  const tooClose = c.obstacles.filter(o => o.offNm <= MAP_OBSTACLE_NM && o.clearanceFt < OBSTACLE_MARGIN_FT);
+  const close = tooClose.filter(o => !heightUnknown(o));
+  const unknown = tooClose.filter(heightUnknown);
+  const waiting = [c.terrain === 'loading' && 'the height above ground', c.obstaclesLoading && 'the obstacles'].filter(Boolean).join(' and ');
+  if (!worst && tooClose.length === 0 && c.terrain !== 'failed' && !c.obstaclesFailed) {
     // Not yet checked isn't all clear.
-    return c.terrain === 'loading'
-      ? <p role="status" className="rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground">Checking the height above ground…</p>
+    return waiting
+      ? <p role="status" className="rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground">Checking {waiting}…</p>
       : null;
   }
   const red = worst?.warn || close.length > 0;
@@ -50,9 +54,14 @@ export const LowRouteWarning: React.FC<{ clearance: RouteClearance }> = ({ clear
           <span><strong>{close.length === 1 ? '1 obstacle' : `${close.length} obstacles`}</strong> within {MAP_OBSTACLE_NM} NM without {OBSTACLE_MARGIN_FT} ft
             clearance. Least: {obstacleKind(close[0].type).toLowerCase()} {close[0].name}, {ft(close[0].topFt)} ft MSL, at {Math.round(close[0].alongNm)} NM.</span></p>
       )}
-      {c.terrain === 'loading' && <p>Still checking the height above ground…</p>}
+      {unknown.length > 0 && (
+        <p className="flex gap-1.5"><TriangleAlert className="h-4 w-4 shrink-0"/>
+          <span><strong>{unknown.length === 1 ? '1 obstacle' : `${unknown.length} obstacles`} of unknown height</strong> within {MAP_OBSTACLE_NM} NM:
+            {' '}without {OBSTACLE_MARGIN_FT} ft clearance if as tall as they can be. First at {Math.round(Math.min(...unknown.map(o => o.alongNm)))} NM.</span></p>
+      )}
+      {waiting && <p>Still checking {waiting}…</p>}
       {c.terrain === 'failed' && <p>The ground heights could not be loaded: low heights over the ground are not warned of.</p>}
-      {c.obstaclesFailed && <p>The obstacles could not be loaded: they are not warned of.</p>}
+      {c.obstaclesFailed && <p>Some obstacles could not be loaded: they are not warned of.</p>}
     </div>
   );
 };

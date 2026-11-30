@@ -1,5 +1,6 @@
 import { notamAirspaces, notamsForRoute, notamTimes } from './notams';
 import { crossingsAlong } from './airspace';
+import { intermediate } from './openMeteo';
 import type { Notam, NotamBulletin } from '../types/route';
 
 const n = (over: Partial<Notam>): Notam => ({
@@ -47,4 +48,12 @@ test('a temporary area is restricted airspace, activated by NOTAM, that the rout
 test('times as a pilot reads them', () => {
   expect(notamTimes(rocklunda)).toBe('29 Nov 09:00Z–19:00Z');
   expect(notamTimes(n({ to: null }))).toBe('from 28 Nov 00:00Z (permanent)');
+});
+
+test('a NOTAM under the great circle of a long leg concerns the flight', () => {
+  const [lat, lon] = intermediate(59, 6, 59, 30, 0.5);
+  expect((lat - 59) * 60).toBeGreaterThan(25); // further off a straight line than a NOTAM may be
+  const b: NotamBulletin = { ...bulletin, notams: [n({ section: 'EN_ROUTE', location: null, position: { lat, lon, radiusNm: null } })] };
+  const ends = [{ code: 'W', lat: 59, lon: 6 }, { code: 'E', lat: 59, lon: 30 }];
+  expect(notamsForRoute(b, [], ends, at('2026-11-29T10:00:00Z'), at('2026-11-29T12:00:00Z')).enRoute).toHaveLength(1);
 });

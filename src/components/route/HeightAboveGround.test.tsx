@@ -27,6 +27,14 @@ test('a path into the ground says so, and missing data is never all clear', () =
   rerender(<LowRouteWarning clearance={at(5500, { heights: [], terrain: 'failed', obstaclesFailed: true })}/>);
   expect(screen.getByRole('alert')).toHaveTextContent('ground heights could not be loaded');
   expect(screen.getByRole('alert')).toHaveTextContent('obstacles could not be loaded');
+  rerender(<LowRouteWarning clearance={at(5500, { obstaclesLoading: true })}/>);
+  expect(screen.getByRole('status')).toHaveTextContent('Checking the obstacles');
+});
+
+test('obstacles of unknown height are warned of apart from the others', () => {
+  render(<LowRouteWarning clearance={at(5500, { obstacles: [{ ...mast, basis: 'ASSUMED' }] as RouteObstacle[] })}/>);
+  expect(screen.getByRole('alert')).toHaveTextContent('1 obstacle of unknown height within 1 NM');
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Least:');
 });
 
 test('the panel: the lowest en route, where it is low and each leg\'s lowest', () => {

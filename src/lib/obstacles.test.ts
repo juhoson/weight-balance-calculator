@@ -1,3 +1,4 @@
+import { intermediate } from './openMeteo';
 import { loadObstacles, obstacleAhead, obstacleKind, obstaclesAlong, type Obstacle } from './obstacles';
 
 const mast = (lat: number, lon: number, topFt: number): Obstacle =>
@@ -33,4 +34,16 @@ it('names the kinds, and the dataset loads with thousands of obstacles', async (
   expect(obstacles.length).toBeGreaterThan(1000);
   expect(obstacles[0].topFt).toBeGreaterThan(obstacles[0].heightFt);
   expect(dates.effective).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});
+
+it('finds an obstacle under the great circle of a long leg, and none off it by as much', () => {
+  for (const dLon of [2, 6, 10, 16]) {
+    const route = [{ lat: 59, lon: 10 }, { lat: 59, lon: 10 + dLon }];
+    const [lat, lon] = intermediate(59, 10, 59, 10 + dLon, 0.5);
+    const mast = { lat, lon, topFt: 2900, heightFt: 900, type: 'ANTENNA', name: 'UNDER', lit: true };
+    const found = obstaclesAlong([mast], route, () => 3000, 0.5);
+    expect(found).toHaveLength(1);
+    expect(found[0].offNm).toBeLessThan(0.05);
+    expect(obstaclesAlong([{ ...mast, lat: lat - 1 / 60 }], route, () => 3000, 0.5)).toEqual([]);
+  }
 });

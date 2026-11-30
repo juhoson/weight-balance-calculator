@@ -3,9 +3,10 @@
  * the AIP's ENR 5.4 (LFV's AREA1 obstacle dataset; scripts/update-aip.py keeps the file current).
  * LFV notes the set is not complete, and lower obstacles aren't in it at all.
  *
- * Thousands of them: the file loads on first use (loadObstacles), not with the app.
+ * Thousands of them: the file loads on first use (loadObstacles), not with the app. Other countries'
+ * are openAIP's (lib/worldObstacles.ts).
  */
-import { activeLeg, bearingDistance } from './navigation';
+import { bearingDistance, finely, offRoute } from './navigation';
 import { aipOutOfDate, airacText, type AipDates } from './aipData';
 
 type At = { lat: number; lon: number };
@@ -21,7 +22,19 @@ export interface Obstacle {
   type: string;
   name: string;
   lit: boolean;
+  /**
+   * openAIP's (unofficial, from OpenStreetMap), and how its height is known: STATED; ESTIMATED (a
+   * wind turbine's, with room for the blades); or ASSUMED (not given: as tall as its kind gets).
+   * Its top is taken high. Not set: from the AIP.
+   */
+  basis?: 'STATED' | 'ESTIMATED' | 'ASSUMED';
 }
+
+/** Its height isn't known: warned of apart from the others, so they don't drown in it. */
+export const heightUnknown = (o: Obstacle) => o.basis === 'ASSUMED';
+
+/** Which obstacle it is: by its place, as many have the same name or none. */
+export const obstacleKey = (o: Obstacle) => `${o.lat},${o.lon},${o.topFt}`;
 
 interface ObstacleFile extends AipDates {
   source: string;
@@ -81,13 +94,15 @@ export interface RouteObstacle extends Obstacle {
  */
 export function obstaclesAlong(all: Obstacle[], route: At[], altitudeAt: (nm: number) => number, nm = OBSTACLE_CORRIDOR_NM): RouteObstacle[] {
   if (route.length < 2) return [];
-  const lats = route.map(p => p.lat), lons = route.map(p => p.lon);
-  const pad = nm / 60, padLon = nm / (60 * Math.cos((Math.max(...lats.map(Math.abs)) * Math.PI) / 180));
+  // Along the great circles flown: a long leg bends miles away from a straight line, and out of a box around its ends.
+  const fine = finely(route);
+  const lats = fine.map(p => p.lat), lons = fine.map(p => p.lon);
+  const pad = (nm + 0.1) / 60, padLon = nm / (60 * Math.cos((Math.max(...lats.map(Math.abs)) * Math.PI) / 180));
   const box = { s: Math.min(...lats) - pad, n: Math.max(...lats) + pad, w: Math.min(...lons) - padLon, e: Math.max(...lons) + padLon };
   const out: RouteObstacle[] = [];
   for (const o of all) {
     if (o.lat < box.s || o.lat > box.n || o.lon < box.w || o.lon > box.e) continue;
-    const leg = activeLeg(route, o);
+    const leg = offRoute(fine, o);
     if (!leg || leg.offNm > nm) continue;
     const plannedFt = altitudeAt(leg.alongNm);
     out.push({ ...o, offNm: leg.offNm, alongNm: leg.alongNm, plannedFt, clearanceFt: plannedFt - o.topFt });
@@ -124,7 +139,8 @@ export function obstacleAhead(all: Obstacle[], at: At, trackDeg: number | null, 
     const off = Math.abs(((deg - trackDeg + 540) % 360) - 180);
     // Right next to it, any direction counts.
     if (off > AHEAD_CONE_DEG && nm > 0.3) continue;
-    if (!best || nm < best.nm) best = { ...o, nm, bearingDeg: deg, clearanceFt };
+    // One of a known height comes first: there may be many of an unknown one.
+    if (!best || (heightUnknown(best) && !heightUnknown(o)) || (heightUnknown(best) === heightUnknown(o) && nm < best.nm)) best = { ...o, nm, bearingDeg: deg, clearanceFt };
   }
   return best;
 }
@@ -142,10 +158,22 @@ export function obstacleSvg(o: Obstacle, warn = false): string {
 }
 
 /** "Wind turbine ÅSBERGET 4, 1,312 ft MSL" for a marker's title. */
-export const obstacleText = (o: Obstacle) => `${obstacleKind(o.type)} ${o.name}, ${ft(o.topFt)} ft MSL`;
+export const obstacleText = (o: Obstacle) =>
+  `${obstacleKind(o.type)}${o.name ? ` ${o.name}` : ''}, ${heightUnknown(o) ? 'height unknown, up to ' : o.basis ? '≈ ' : ''}${ft(o.topFt)} ft MSL`;
+
+/** Its height: "1,060 ft AGL", "≈ 590 ft AGL with the blades (estimated)", "height unknown, taken as 985 ft AGL". */
+export function heightText(o: Obstacle): string {
+  if (heightUnknown(o)) return `height unknown, taken as ${ft(o.heightFt)} ft AGL`;
+  return o.basis === 'ESTIMATED' ? `≈ ${ft(o.heightFt)} ft AGL with the blades (estimated)` : `${ft(o.heightFt)} ft AGL`;
+}
 
 /** A tapped obstacle's popup (HTML). */
 export function obstaclePopup(o: Obstacle, dates?: AipDates): string {
+  if (o.basis) {
+    return `<strong>${escape(obstacleKind(o.type))}</strong> ${escape(o.name)}`
+      + `<br><strong>${heightUnknown(o) ? 'Up to' : '≈'} ${ft(o.topFt)} ft MSL</strong> · ${heightText(o)}`
+      + '<br>Unofficial: openAIP, from OpenStreetMap. Check the AIP.';
+  }
   const stale = dates && obstaclesOutOfDate(dates);
   return `<strong>${escape(obstacleKind(o.type))}</strong> ${escape(o.name)}`
     + `<br><strong>${ft(o.topFt)} ft MSL</strong> · ${ft(o.heightFt)} ft AGL${o.lit ? ' · lit' : ''}`

@@ -1,5 +1,5 @@
 import { crossingsAlong } from './airspace';
-import { obstaclesAlong } from './obstacles';
+import { type Obstacle, obstaclesAlong } from './obstacles';
 import { parsePosition } from './routePoint';
 import { planVfrRoute } from './vfrRoute';
 import type { AirspaceView } from '../types/route';
@@ -14,8 +14,9 @@ const box = (id: string, type: string, [w, s, e, n]: number[], more: Partial<Air
   lower: { ft: 0, datum: 'GND', label: 'GND' }, upper: { ft: 5000, datum: 'MSL', label: '5,000 ft MSL' }, ...more,
 } as AirspaceView);
 
+const given = (obstacles: Obstacle[], complete = true) => ({ fetchObstacles: async () => ({ obstacles, complete }) });
 const plan = (airspaces: AirspaceView[], more: object = {}) => planVfrRoute(dep, arr, {
-  reportingPoints: [], cruiseFt: 3000, maxWaypoints: 18, obstacles: [], fetchAirspaces: async () => airspaces, ...more,
+  reportingPoints: [], cruiseFt: 3000, maxWaypoints: 18, ...given([]), fetchAirspaces: async () => airspaces, ...more,
 });
 const at = (code: string) => ({ code, ...(parsePosition(code) as { lat: number; lon: number }) });
 const routeOf = (via: string[]) => [dep, ...via.map(at), arr];
@@ -76,7 +77,7 @@ test('by the reporting points; without airspace data it says nothing was checked
 test('a long flight east-west is clear as flown on the great circle', async () => {
   const from = { code: 'W', lat: 60, lon: 10, elevationFt: 0 }, to = { code: 'E', lat: 60, lon: 20, elevationFt: 0 };
   const r = box('R1', 'R', [14.5, 59.9, 15.5, 60.5]);
-  const p = await planVfrRoute(from, to, { reportingPoints: [], cruiseFt: 3000, maxWaypoints: 18, obstacles: [], fetchAirspaces: async () => [r] });
+  const p = await planVfrRoute(from, to, { reportingPoints: [], cruiseFt: 3000, maxWaypoints: 18, ...given([]), fetchAirspaces: async () => [r] });
   expect(p.avoided).toEqual(['R1']);
   expect(crossingsAlong([from, ...p.via.map(at), to], [r])).toEqual([]);
 });
@@ -91,15 +92,23 @@ const mast = (lat: number, lon: number, topFt: number) => ({ lat, lon, topFt, he
 
 test('goes around a wind farm it would be too low over, as one; not around lower ones', async () => {
   const farm = [16.9, 16.93, 16.96, 17].flatMap(lon => [58.99, 59.0, 59.01].map(lat => mast(lat, lon, 2800)));
-  const p = await plan([], { obstacles: farm });
+  const p = await plan([], given(farm));
   expect(p.obstaclesAvoided).toBeGreaterThan(0);
   expect(p.via.length).toBeGreaterThan(0);
   expect(p.extraNm).toBeLessThan(5);
   expect(obstaclesAlong(farm, routeOf(p.via), () => 3000, 0.5)).toEqual([]);
-  expect((await plan([], { obstacles: farm.map(o => ({ ...o, topFt: 2400 })) })).via).toEqual([]);
+  expect((await plan([], given(farm.map(o => ({ ...o, topFt: 2400 }))))).via).toEqual([]);
 });
 
 test('masts by the airfields are not gone around; without the list it says so', async () => {
-  expect((await plan([], { obstacles: [mast(59, 16.03, 900), mast(59, 17.97, 900)] })).via).toEqual([]);
-  expect((await plan([], { obstacles: null })).obstaclesChecked).toBe(false);
+  expect((await plan([], given([mast(59, 16.03, 900), mast(59, 17.97, 900)]))).via).toEqual([]);
+  expect((await plan([], given([], false))).obstaclesChecked).toBe(false);
+});
+
+test('a few miles more are flown around known heights, not around unknown ones', async () => {
+  const line = Array.from({ length: 11 }, (_, i) => mast(58.9 + i * 0.02, 17, 2900));
+  expect((await plan([], given(line))).obstaclesAvoided).toBeGreaterThan(0);
+  const wall = Array.from({ length: 17 }, (_, i) => ({ ...mast(58.85 + i * 0.02, 17, 2900), basis: 'ASSUMED' as const }));
+  expect((await plan([], given(wall))).via).toEqual([]);
+  expect((await plan([], given(wall.map(o => ({ ...o, basis: 'STATED' as const }))))).via.length).toBeGreaterThan(0);
 });

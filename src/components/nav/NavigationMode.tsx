@@ -44,9 +44,10 @@ import { callDue, daylightWarning, floorAhead, type FuelPlan, FUEL_WARN_MIN, fue
 import { type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
 import { type ArrivalPoint, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
 import RouteProfileChart from '../route/RouteProfileChart';
-import { loadObstacles, OBSTACLE_AHEAD_NM, OBSTACLE_MARGIN_FT, obstacleAhead, obstacleKind, obstaclePopup, obstaclesAlong, obstacleSvg, obstacleText } from '../../lib/obstacles';
+import { useObstacles } from '../../lib/worldObstacles';
+import { heightText, heightUnknown, obstacleKey, OBSTACLE_AHEAD_NM, OBSTACLE_MARGIN_FT, obstacleAhead, obstacleKind, obstaclePopup, obstaclesAlong, obstacleSvg, obstacleText } from '../../lib/obstacles';
 import {
-  activeLeg, airspacesHere, ARRIVAL_MARGIN_FT, bearingDistance, DEFAULT_GLIDE_RATIO, eteText, type Fix, fixFrom,
+  activeLeg, airspacesHere, ARRIVAL_MARGIN_FT, bearingDistance, DEFAULT_GLIDE_RATIO, eteText, finely, type Fix, fixFrom, offRoute,
   areaAround, demoStart, demoStep, glideRangeNm, isControlled, nearestAirfields, NEXT_AIRSPACE_NM, nextAirspace, pad3, pointAhead, positionAlong,
   airspaceSummary, restrictedAhead, roundedRoute, routeLengthNm, turnRadiusNm,
 } from '../../lib/navigation';
@@ -703,14 +704,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       .bindPopup(navaidPopup(n), { className: 'navaid-popup', closeButton: false, autoPan: false })
       .addTo(layer));
   }, [navaids, showNavaid]);
-  // The AIP's obstacles of 100 m or more: on the map near the route, and called out when one is ahead.
+  // The obstacles (Sweden's from the AIP, the others from openAIP): on the map near the route, and called out when one is ahead.
   const [showObstacle, toggleObstacle] = useShown(SHOW_OBSTACLE_KEY, true);
-  const [obstacleData, setObstacleData] = React.useState<Awaited<ReturnType<typeof loadObstacles>> | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    loadObstacles().then(d => { if (live) setObstacleData(d); }, () => undefined);
-    return () => { live = false; };
-  }, []);
+  const { data: obstacleData } = useObstacles(area, OBSTACLE_RANGE_NM);
+  // Those around the aircraft, wherever it goes, for the one ahead; asked for anew only as it moves some miles.
+  const nearLat = fix ? Math.round(fix.lat * 10) / 10 : null, nearLon = fix ? Math.round(fix.lon * 10) / 10 : null;
+  const nearHere = React.useMemo(() => (nearLat != null && nearLon != null ? [{ lat: nearLat, lon: nearLon }] : []), [nearLat, nearLon]);
+  const { data: obstaclesHere, loading: obstaclesLoading, failed: obstaclesFailed } = useObstacles(nearHere, OBSTACLE_RANGE_NM);
   const routeObstacles = React.useMemo(
     () => (obstacleData ? obstaclesAlong(obstacleData.obstacles, area, () => cruiseAltFt, OBSTACLE_RANGE_NM) : []),
     [obstacleData, area, cruiseAltFt]);
@@ -810,10 +810,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }, [traffic, showTraffic]);
   // Whatever the layer shows: the one ahead is always called out.
   const ahead = React.useMemo(
-    () => (fix && obstacleData
-      ? obstacleAhead(obstacleData.obstacles, fix, fix.trackDeg, fix.altFt, Math.max(OBSTACLE_AHEAD_NM, ((fix.speedKt ?? 0) * 1.5) / 60))
+    () => (fix && obstaclesHere
+      ? obstacleAhead(obstaclesHere.obstacles, fix, fix.trackDeg, fix.altFt, Math.max(OBSTACLE_AHEAD_NM, ((fix.speedKt ?? 0) * 1.5) / 60))
       : null),
-    [fix, obstacleData]);
+    [fix, obstaclesHere]);
   const aipStale = (showFix && fixes.length > 0 && fixesOutOfDate()) ? fixesAiracText()
     : (showNavaid && navaids.length > 0 && navaidsOutOfDate()) ? navaidsAiracText() : null;
   React.useEffect(() => {
@@ -980,11 +980,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const terrainNow = React.useMemo(
     () => (fix ? terrainAlert(fix, fix.trackDeg, fix.altFt, fix.speedKt, fix.vsFpm ?? null, terrain, airfields) : null),
     [fix, terrain, airfields]);
+  const fineRoute = React.useMemo(() => finely(route), [route]);
   const aglFt = React.useMemo(() => {
     if (fix?.altFt == null) return null;
-    const under = groundUnder(fix, route.length > 1 ? activeLeg(route, fix) : null, ground, terrain);
+    const under = groundUnder(fix, offRoute(fineRoute, fix), ground, terrain);
     return under == null ? null : Math.max(0, Math.floor((fix.altFt - under) / 50) * 50);
-  }, [fix, route, ground, terrain]);
+  }, [fix, fineRoute, ground, terrain]);
   // Low is expected at an airfield: no colours there.
   const aglClass = aglFt == null || (fix && airfields.some(f => distanceNm(fix.lat, fix.lon, f.lat, f.lon) <= NEAR_FIELD_NM)) ? 'text-slate-300'
     : aglFt < LOW_AGL_FT ? 'font-bold text-red-400' : aglFt < CAUTION_AGL_FT ? 'font-bold text-amber-300' : 'text-slate-300';
@@ -995,7 +996,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     floor: floor ? floor.airspace.id : null,
     fuel: fuelLow && fuelNow ? (fuelNow.minutesToReserve <= FUEL_WARN_MIN ? 'reserve' : 'destination') : null,
     terrain: terrainNow ? terrainNow.kind : null,
-    obstacle: ahead ? `${ahead.name}:${ahead.topFt}` : null,
+    // By where it is: many have the same name, or none.
+    obstacle: ahead ? obstacleKey(ahead) : null,
   };
   const [dismissed, setDismissed] = React.useState<Partial<Record<DismissKind, { key: string; at: number }>>>({});
   const warningSig = DISMISS_KINDS.map(k => warningKey[k] ?? '').join('|');
@@ -1084,7 +1086,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const spoken: Array<{ key: string; message: Clip[] }> = [];
   if (conflict && showTrafficWarning) spoken.push({ key: 'traffic', message: ['traffic', clockClip(conflict.clock)] });
   if (terrainNow && showTerrain) spoken.push({ key: `terrain:${terrainNow.kind}`, message: [terrainNow.kind === 'ahead' ? 'terrain-ahead' : 'too-low'] });
-  if (ahead && showObstacleWarning) spoken.push({ key: `obstacle:${ahead.name}:${ahead.topFt}`, message: ['obstacle-ahead'] });
+  // One of unknown height is shown, not spoken: there can be one after another.
+  if (ahead && showObstacleWarning && !heightUnknown(ahead)) spoken.push({ key: `obstacle:${obstacleKey(ahead)}`, message: ['obstacle-ahead'] });
   if (restricted && restricted.airspace.id !== permittedId) {
     const kind: Clip = restricted.prohibited ? 'prohibited-ahead' : restricted.airspace.type === 'D' ? 'danger-ahead' : 'restricted-ahead';
     spoken.push({ key: `restricted:${restricted.airspace.id}`,
@@ -1174,8 +1177,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             {' '}Keep the app in front with the screen on.
           </p>
           <p className="text-xs text-slate-400">
-            Height above ground (AGL) and the terrain and obstacle warnings come from GPS altitude, samples of a 90 m elevation model and the AIP&apos;s obstacles of 100 m or more
-            (not complete): they can be late or missing. Keep a lookout and your own margins.
+            Height above ground (AGL) and the terrain and obstacle warnings come from GPS altitude, samples of a 90 m elevation model and lists of obstacles that are not
+            complete (Sweden: the AIP&apos;s of 100 m or more; elsewhere: openAIP&apos;s, unofficial; those of unknown height are shown but not spoken): they can be late or missing. Keep a lookout and your own margins.
           </p>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={!canStart} className="rounded-md bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
@@ -1443,14 +1446,21 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           </div>
         )}
         {ahead && showObstacleWarning && (
-          <div role="alert" aria-label="Obstacle" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 font-semibold text-white">
+          <div role="alert" aria-label="Obstacle" className={`order-2 flex flex-wrap items-baseline gap-x-2 px-3 py-1.5 font-semibold text-white ${heightUnknown(ahead) ? 'bg-amber-700' : 'bg-red-700'}`}>
             <TriangleAlert className="h-4 w-4 self-center"/>
             <span>OBSTACLE {nmText(ahead.nm)} NM {pad3(ahead.bearingDeg)}°</span>
             <span className="font-normal">{obstacleKind(ahead.type)} {ahead.name}</span>
             <span className="ml-auto tabular-nums">
-              top {ft(ahead.topFt)} ft MSL · {ahead.clearanceFt >= 0 ? `${ft(ahead.clearanceFt)} ft below you` : `${ft(-ahead.clearanceFt)} ft above you`}
+              {heightUnknown(ahead) ? <>{heightText(ahead)}: top up to {ft(ahead.topFt)} ft MSL</> : (
+                <>top {ahead.basis && '≈ '}{ft(ahead.topFt)} ft MSL · {ahead.clearanceFt >= 0 ? `${ft(ahead.clearanceFt)} ft below you` : `${ft(-ahead.clearanceFt)} ft above you`}</>
+              )}
             </span>
             <DismissButton what="obstacle warning" onClick={() => dismiss('obstacle')}/>
+          </div>
+        )}
+        {started && fix && (obstaclesFailed || obstaclesLoading) && (
+          <div role="status" aria-label="Obstacles not loaded" className="order-2 bg-slate-700 px-3 py-0.5 text-[11px] font-semibold text-white">
+            {obstaclesFailed ? 'Not all obstacles here could be loaded' : 'Loading the obstacles here'}: the missing ones are not warned of.
           </div>
         )}
         {aipStale && (

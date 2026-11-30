@@ -25,7 +25,7 @@ self.addEventListener('activate', event => {
 });
 
 const TILE = /^\/api\/map\/(base|airspace)\/\d+\/\d+\/\d+\.(mvt|png)$/;
-const ROUTE_DATA = /^\/api\/(map\/(status|airspaces|here|area|aerodrome\/)|airports(\/|$)|weather\/route$)/;
+const ROUTE_DATA = /^\/api\/(map\/(status|obstacles\/|airspaces|here|area|aerodrome\/)|airports(\/|$)|weather\/route$)/;
 
 self.addEventListener('fetch', event => {
   const req = event.request;

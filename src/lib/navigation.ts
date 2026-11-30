@@ -112,7 +112,10 @@ export const bearingDistance = (from: At, to: At) => ({
   deg: courseDeg(from.lat, from.lon, to.lat, to.lon),
 });
 
-/** A point's distance off a leg and how far along it, in NM (flat over a leg's length, which is plenty here). */
+/**
+ * A point's distance off a leg and how far along it, in NM. Flat, so only for short legs: the middle
+ * of one of 300 NM east-west is 6 NM off it (the great circle flown bends). See finely.
+ */
 function offLeg(a: At, b: At, p: At): { offNm: number; alongNm: number; fraction: number } {
   const k = Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180);
   const bx = (b.lon - a.lon) * k * 60, by = (b.lat - a.lat) * 60;
@@ -134,6 +137,31 @@ export function activeLeg(route: At[], p: At): { index: number; offNm: number; a
     const o = offLeg(route[i], route[i + 1], p);
     if (!best || o.offNm <= best.offNm + 0.1) best = { index: i, offNm: o.offNm, alongNm: before + o.alongNm };
     before += distanceNm(route[i].lat, route[i].lon, route[i + 1].lat, route[i + 1].lon);
+  }
+  return best;
+}
+
+/** The route's great circles in pieces of at most `stepNm`, short enough for offRoute. */
+export function finely(route: At[], stepNm = 10): At[] {
+  return route.flatMap((b, i) => {
+    if (i === 0) return [{ lat: b.lat, lon: b.lon }];
+    const a = route[i - 1];
+    const n = Math.max(1, Math.ceil(distanceNm(a.lat, a.lon, b.lat, b.lon) / stepNm));
+    return Array.from({ length: n }, (_, k) => {
+      const [lat, lon] = intermediate(a.lat, a.lon, b.lat, b.lon, (k + 1) / n);
+      return { lat, lon };
+    });
+  });
+}
+
+/** How far a point is off a route (as `finely` gives it) and how far along it is abeam, NM. */
+export function offRoute(fine: At[], p: At): { offNm: number; alongNm: number } | null {
+  let best: { offNm: number; alongNm: number } | null = null;
+  let before = 0;
+  for (let i = 0; i < fine.length - 1; i++) {
+    const o = offLeg(fine[i], fine[i + 1], p);
+    if (!best || o.offNm <= best.offNm) best = { offNm: o.offNm, alongNm: before + o.alongNm };
+    before += distanceNm(fine[i].lat, fine[i].lon, fine[i + 1].lat, fine[i + 1].lon);
   }
   return best;
 }

@@ -230,6 +230,14 @@ export async function fetchMapArea(south: number, west: number, north: number, e
   };
 }
 
+/**
+ * The obstacles in a cell of the map (its south-west corner), outside Sweden: [lat, lon, top ft,
+ * height ft, type, name, basis]. Always the whole cell; 503 while the server loads its countries. Public.
+ */
+export function fetchObstacleCell(south: number, west: number): Promise<Array<[number, number, number, number, string, string, string]>> {
+  return request(`/api/map/obstacles/${south}/${west}`);
+}
+
 /** The airspaces above a point and the nearest airports' frequencies. Public. */
 export async function fetchPointInfo(lat: number, lon: number): Promise<PointInfo> {
   const info = await request<PointInfo>(`/api/map/here?${new URLSearchParams({ lat: lat.toFixed(4), lon: lon.toFixed(4), v: AIRSPACE_API_VERSION })}`);

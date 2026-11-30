@@ -6,7 +6,7 @@
 import React from 'react';
 import { fetchNotams } from '../api/backend';
 import type { AirspaceView, Notam, NotamBulletin } from '../types/route';
-import { activeLeg } from './navigation';
+import { finely, offRoute } from './navigation';
 import { distanceNm } from './openMeteo';
 
 type At = { lat: number; lon: number };
@@ -43,7 +43,7 @@ const NEAR_NM = 15;
 
 function nearRoute(route: At[], p: At, radiusNm = 0): boolean {
   if (route.length === 0) return false;
-  const off = route.length > 1 ? activeLeg(route, p)?.offNm ?? Infinity : distanceNm(route[0].lat, route[0].lon, p.lat, p.lon);
+  const off = route.length > 1 ? offRoute(finely(route), p)?.offNm ?? Infinity : distanceNm(route[0].lat, route[0].lon, p.lat, p.lon);
   return off - radiusNm <= NEAR_NM;
 }
 

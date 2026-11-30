@@ -31,7 +31,7 @@ Flight Planning Tool is for private pilots flying light aircraft under visual fl
 No payments, no in-app purchases, no advertising, no tracking.
 
 5. REGIONAL DIFFERENCES
-The app works the same everywhere. Weather, maps, airspace and traffic cover the world. Some extra data is Swedish only, because it comes from the Swedish AIP: IFR points, radio navaids, obstacles, the Sweden Control frequencies by sector, NOTAMs and the link to file a flight plan with LFV. Elsewhere these are simply absent. The app is not offered in China mainland.
+The app works the same everywhere. Weather, maps, airspace and traffic cover the world. Some extra data is Swedish only, because it comes from the Swedish AIP: IFR points, radio navaids, the Sweden Control frequencies by sector, NOTAMs and the link to file a flight plan with LFV. Elsewhere these are simply absent. Obstacles come from the Swedish AIP in Sweden and from openAIP (OpenStreetMap, unofficial) elsewhere. The app is not offered in China mainland.
 
 6. REGULATED INDUSTRY / THIRD-PARTY MATERIAL
 The app gives pilots information to plan and fly; it does not provide air navigation services and makes no claim to be certified equipment (stated in the app and before navigation mode starts). All third-party data is used under its published licence or terms with the required attribution, shown in the app: OpenStreetMap (ODbL), openAIP (CC BY-NC 4.0), Open-Meteo (CC BY 4.0), adsb.lol (ODbL), NOAA (US public domain), Wikimedia Commons photos (each photo's own licence), the Swedish AIP (LFV). There is no user-generated content shown to other users: a pilot's routes and flights are private to their account (a route can be shared only as a private link the pilot sends).

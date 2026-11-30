@@ -913,7 +913,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   const routePoints = React.useMemo(() => (trip ? [trip.departure, ...(trip.waypoints ?? []), trip.arrival] : []), [trip]);
   const obstaclePath = React.useMemo<PathPoint[]>(() => airspaceCheck?.path
     ?? [{ nm: 0, ft: altitudeFt }, { nm: trip?.distanceNm ?? 0, ft: altitudeFt }], [airspaceCheck, altitudeFt, trip]);
-  const { list: routeObstacles, failed: obstaclesFailed } = useRouteObstacles(routePoints, obstaclePath);
+  const { list: routeObstacles, failed: obstaclesFailed, loading: obstaclesLoading } = useRouteObstacles(routePoints, obstaclePath);
   // The departure's and arrival's layouts (runways, taxiways) fetched while planning, online, so the
   // navigation map has them on the device from the start (the first fetch of a field can take a minute).
   const layoutFields = trip ? [trip.departure, trip.arrival].filter(a => a.type !== 'point').map(a => a.code).join(',') : '';
@@ -942,7 +942,8 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
     terrain: routeTerrain ? 'ok' : terrainFailed ? 'failed' : 'loading',
     obstacles: routeObstacles,
     obstaclesFailed,
-  } : null), [trip, routeTerrain, terrainFailed, obstaclePath, routeObstacles, obstaclesFailed]);
+    obstaclesLoading,
+  } : null), [trip, routeTerrain, terrainFailed, obstaclePath, routeObstacles, obstaclesFailed, obstaclesLoading]);
   const obstacleBasis = airspaceCheck ? 'the planned path' : `${altitudeFt.toLocaleString('en')} ft`;
   const avoid = React.useMemo<AvoidHandler | undefined>(() => {
     if (!trip || !airspaceCheck) return undefined;

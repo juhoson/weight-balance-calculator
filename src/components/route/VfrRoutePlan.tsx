@@ -3,15 +3,18 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { fetchAirspacesAlong } from '../../api/backend';
 import { adviceFor } from '../../lib/airspace';
-import { loadObstacles } from '../../lib/obstacles';
 import type { PlannedRoute } from '../../lib/route';
 import { routeChain } from '../../lib/routePoint';
 import { DEFAULT_ALTITUDE_FT } from '../../lib/useEnrouteForecast';
 import { airportReportingPoints } from '../../lib/useRouteWeather';
 import { planVfrRoute, type VfrRoutePlan } from '../../lib/vfrRoute';
+import { obstaclesBy } from '../../lib/worldObstacles';
 import type { RouteWeather } from '../../types/route';
 
 const keyOf = (r: Pick<PlannedRoute, 'from' | 'to' | 'via'>) => [r.from, ...r.via, r.to].join('|');
+/** How long the planning waits for obstacles, and how far from the line they're asked for. */
+const OBSTACLES_WAIT_MS = 20_000;
+const OBSTACLES_NEAR_NM = 10;
 /** Airspace names shown before "and 4 more". */
 const MAX_NAMES = 6;
 const listed = (names: string[]) => (names.length <= MAX_NAMES ? names.join(', ')
@@ -47,13 +50,12 @@ export function useVfrPlanner(route: PlannedRoute, onChange: (route: PlannedRout
     let live = true;
     const { departure, arrival } = now.data;
     const cruiseFt = now.cruiseAltitudeFt ?? DEFAULT_ALTITUDE_FT;
-    Promise.all([
-      Promise.all([departure.code, arrival.code].map(airportReportingPoints)),
-      loadObstacles().then(d => d.obstacles, () => null),
-    ])
-      .then(([points, obstacles]) => planVfrRoute(departure, arrival, {
-        reportingPoints: points.flat(), cruiseFt, maxWaypoints: now.maxWaypoints, obstacles,
-        fetchAirspaces: fetchAirspacesAlong,
+    // A country not yet on the server can take minutes: planned without those obstacles, and said so.
+    const deadline = Date.now() + OBSTACLES_WAIT_MS;
+    Promise.all([departure.code, arrival.code].map(airportReportingPoints))
+      .then(points => planVfrRoute(departure, arrival, {
+        reportingPoints: points.flat(), cruiseFt, maxWaypoints: now.maxWaypoints,
+        fetchObstacles: r => obstaclesBy(r, OBSTACLES_NEAR_NM, deadline), fetchAirspaces: fetchAirspacesAlong,
       }))
       .then(plan => {
         if (!live) return;
@@ -112,13 +114,13 @@ export const VfrRouteBanner: React.FC<{ planner: VfrPlanner; failed?: boolean }>
         <p>Goes around {plan.obstaclesAvoided} {plan.obstaclesAvoided === 1 ? 'obstacle' : 'obstacles'} it would pass too close to.</p>
       )}
       {plan.airspaceChecked && !plan.obstaclesChecked && (
-        <p role="alert" className="font-medium text-red-600">The obstacles could not be loaded, so this route does not avoid any.</p>
+        <p role="alert" className="font-medium text-red-600">Not all the obstacles have loaded, so this route may not avoid them: plan it again in a few minutes.</p>
       )}
       {plan.avoided.length > 0 && <p>Goes around: {listed(plan.avoided)}.</p>}
       {entered.length > 0 && <p className="text-amber-700 dark:text-amber-300">Still goes through: {named(entered)}.</p>}
       {closeBy.length > 0 && <p className="text-amber-700 dark:text-amber-300">Passes just above or below: {named(closeBy)}.</p>}
       <p className="text-muted-foreground">
-        Goes around airspace and known obstacles (Sweden only, 100 m or more), not terrain, weather or NOTAMs: check the height above
+        Goes around airspace and known obstacles (the lists are not complete, and unofficial outside Sweden), not terrain, weather or NOTAMs: check the height above
         ground and the official charts. If you change the altitude, check the route again.
       </p>
       <div className="flex flex-wrap gap-2">
