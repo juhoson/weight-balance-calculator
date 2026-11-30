@@ -1,4 +1,5 @@
 import React from 'react';
+import { altTrendFt, STANDARD_RATE_DPS, TREND_S, turnTrendDeg } from '../../lib/hud';
 
 interface HudProps {
   speedKt: number | null;
@@ -7,6 +8,8 @@ interface HudProps {
   trackDeg: number | null;
   /** From the turn rate (GPS): right positive. */
   bankDeg: number;
+  /** The turn rate, °/s (right positive), for the turn trend. */
+  turnDps: number;
   /** Flight path angle from the climb rate: up positive. */
   pathDeg: number;
   /** The aircraft is at the centre of the map (following it): draw the horizon around it. */
@@ -17,8 +20,8 @@ interface HudProps {
   scale?: number;
 }
 
-/** The HUD's size at scale 1, px: for fitting it into a box. */
-export const HUD_SIZE = { w: 2 * (92 + 58) + 4, h: 210 + 60 };
+/** The HUD's size at scale 1, px, with the climb bar (10) outside the altitude tape: for fitting it into a box. */
+export const HUD_SIZE = { w: 2 * (92 + 58 + 10) + 4, h: 210 + 60 };
 /** The horizon line moves this many px per degree of flight path (at scale 1), up to PITCH_MAX_PX. */
 export const PITCH_PX_PER_DEG = 6;
 export const PITCH_MAX_PX = 40;
@@ -31,6 +34,9 @@ const KT_PX = 3; // 70 kt shown
 const FT_PX = 0.4; // 525 ft shown
 const DEG_PX = 6; // pitch ladder
 const BANK_R = 78;
+/** The turn trend, above the bank scale: its height, px per degree turned, and where it stops (4°/s). */
+const TURN_Y = -116, TURN_PX = 2.5, TURN_MAX_DEG = 24;
+const STANDARD_DEG = STANDARD_RATE_DPS * TREND_S;
 const BANK_TICKS = [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60];
 
 /** White text with a dark edge, readable over any map (lines get a shadow from the whole drawing). */
@@ -84,12 +90,16 @@ const Tape: React.FC<{
  * around it, all see-through so the map stays readable. Everything comes from the GPS: ground speed,
  * GPS altitude, and a bank and flight path worked out from the turn and the climb (no gyro).
  */
-const Hud: React.FC<HudProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, pathDeg, centred, atY = 0.5, scale = 1 }) => {
+const Hud: React.FC<HudProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, centred, atY = 0.5, scale = 1 }) => {
   const w = 2 * (TAPE_GAP + TAPE_W) + 4, h = TAPE_H + 60;
   const vs = vsFpm ?? 0;
   // The climb bar beside the altitude tape: ±1,000 ft/min to its ends.
   const vsPx = Math.max(-1, Math.min(1, vs / 1000)) * (TAPE_H / 2 - 10);
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * DEG_PX));
+  // The trends: where the turn and the climb lead in 6 s, on the scales' own measure.
+  const turnDeg = turnTrendDeg(turnDps);
+  const turnPx = Math.max(-TURN_MAX_DEG, Math.min(TURN_MAX_DEG, turnDeg)) * TURN_PX;
+  const altPx = altFt == null ? 0 : Math.max(-TAPE_H / 2, Math.min(TAPE_H / 2, altTrendFt(vsFpm) * FT_PX));
   return (
     <div className="pointer-events-none absolute inset-0 z-[900]" aria-hidden="true" data-testid="hud">
       <svg width={w * scale} height={h * scale} viewBox={`${-w / 2} ${-h / 2} ${w} ${h}`} className="absolute left-1/2 overflow-visible"
@@ -123,6 +133,20 @@ const Hud: React.FC<HudProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, pat
                 ))}
               </g>
             </g>
+            {/* Turn trend: how far the track turns in 6 s. Marks at half and standard rate; an arrow past the end. */}
+            <g transform={`translate(0,${TURN_Y})`}>
+              <rect x={-TURN_MAX_DEG * TURN_PX} y={-3} width={2 * TURN_MAX_DEG * TURN_PX} height={6} rx={3} fill="rgba(2,6,23,.45)"/>
+              {turnPx !== 0 && (
+                <rect x={Math.min(0, turnPx)} y={-2.5} width={Math.abs(turnPx)} height={5} className="fill-fuchsia-400" data-testid="hud-turn-trend"/>
+              )}
+              {Math.abs(turnDeg) > TURN_MAX_DEG && (
+                <path d={`M${turnPx},-5 l${Math.sign(turnPx) * 7},5 l${-Math.sign(turnPx) * 7},5 z`} className="fill-fuchsia-400" data-testid="hud-turn-past"/>
+              )}
+              {[-STANDARD_DEG, -STANDARD_DEG / 2, 0, STANDARD_DEG / 2, STANDARD_DEG].map(d => {
+                const tall = Math.abs(d) === STANDARD_DEG || d === 0 ? 6 : 4;
+                return <line key={d} x1={d * TURN_PX} x2={d * TURN_PX} y1={-tall} y2={tall} className="stroke-white" strokeWidth={1.5}/>;
+              })}
+            </g>
             {/* The aircraft's own reference: wings either side of the map's symbol. */}
             <path d="M-58,0 H-30 l0,6 M58,0 H30 l0,6" fill="none" className="stroke-amber-400" strokeWidth={4} strokeLinecap="round"/>
             {Math.abs(bankDeg) >= 3 && (
@@ -136,6 +160,11 @@ const Hud: React.FC<HudProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, pat
         <Tape x={-TAPE_GAP - TAPE_W} value={speedKt} pxPer={KT_PX} step={5} labelEvery={10} side="left" title="GS kt"/>
         <Tape x={TAPE_GAP} value={altFt} pxPer={FT_PX} step={20} labelEvery={100} side="right" title="GPS ALT ft"
           format={n => n.toLocaleString('en')}/>
+
+        {/* Altitude trend: from the altitude now to the one in 6 s, on the tape's own scale. */}
+        {altPx !== 0 && (
+          <rect x={TAPE_GAP - 5} y={Math.min(0, -altPx)} width={4} height={Math.abs(altPx)} className="fill-fuchsia-400" data-testid="hud-alt-trend"/>
+        )}
 
         {/* Climb rate: a bar beside the altitude tape, and the number under it. */}
         <g transform={`translate(${TAPE_GAP + TAPE_W + 4},0)`}>

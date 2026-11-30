@@ -1,7 +1,7 @@
 import React from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Plane, Play, Radio, Timer, TriangleAlert, X } from 'lucide-react';
+import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Plane, Play, Radio, Timer, TriangleAlert, VolumeX, X } from 'lucide-react';
 import {
   acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, BASEMAP_TILE_URL, fetchAirportsAlong, fetchAirspacesAlong, fetchMapArea,
   fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, type Traffic, type TrackPoint,
@@ -112,6 +112,9 @@ const SHOW_PROFILE_KEY = 'nav.showProfile';
 const TRACK_UP_KEY = 'nav.trackUp';
 const SHOW_TRAFFIC_KEY = 'nav.showTraffic';
 const STATUS_OPEN_KEY = 'nav.statusOpen';
+const MENU_OPEN_KEY = 'nav.menuOpen';
+/** Smaller than this (px), the open menu is rows along the top, not a column down the side. */
+const MENU_COLUMN_W = 640, MENU_COLUMN_H = 420;
 /** The trend line's ticks: where the aircraft will be in this many minutes. */
 const TREND_MINUTES = [1, 2, 3];
 /** Not drawn slower than this (taxiing, or standing). */
@@ -737,6 +740,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const [hudMode, cycleHud] = useHudMode();
   const [swapped, setSwapped] = React.useState(false);
   const horizonMain = hudMode === 'inset' && swapped;
+  // What the map shows, in a menu: closed on a phone unless the pilot opened it, so it doesn't cover
+  // the altitude. Over the full horizon it starts closed each time, on every screen.
+  const [mapMenuOpen, toggleMapMenu] = useShown(MENU_OPEN_KEY,
+    typeof window === 'undefined' || (window.innerWidth >= MENU_COLUMN_W && window.innerHeight >= MENU_COLUMN_H));
+  const [horizonMenuOpen, setHorizonMenuOpen] = React.useState(false);
+  const menuOpen = horizonMain ? horizonMenuOpen : mapMenuOpen;
   const [trackUp, toggleTrackUp] = useShown(TRACK_UP_KEY, true);
   const [showProfile, toggleProfile] = useShown(SHOW_PROFILE_KEY, true);
   const profileFits = !!profile && profile.legs.length > 0 && !!frameSize && frameSize.w >= PROFILE_MIN_W && frameSize.h >= PROFILE_MIN_H;
@@ -1683,13 +1692,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         )}
         {hudMode === 'map' && started && fix && (
           <Hud speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
-            bankDeg={bankFor(turnDps, fix.speedKt)} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} centred={follow} atY={box ? trackUpAt : 0.5}/>
+            bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} centred={follow} atY={box ? trackUpAt : 0.5}/>
         )}
         {/* The horizon: a window in the lower left, or (swapped) the whole view with the map in the window. */}
         {hudMode === 'inset' && started && fix && (() => {
           const attitude = (scale: number) => (
             <Attitude speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
-              bankDeg={bankFor(turnDps, fix.speedKt)} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}/>
+              bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}/>
           );
           return horizonMain ? (
             <>
@@ -1704,7 +1713,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <button type="button" aria-label="Horizon: make it the main view" title="Make the horizon the main view"
               className="absolute left-2 z-[965] overflow-hidden rounded-[10px] border-2 border-slate-900 shadow-xl"
               style={{ bottom: strip + 8, width: insetW, height: Math.round(insetW * 0.9) }}
-              onClick={() => setSwapped(true)}>
+              onClick={() => { setSwapped(true); setHorizonMenuOpen(false); }}>
               {attitude(attitudeScale(insetW, insetW * 0.9, 0.3, 1))}
             </button>
           );
@@ -1759,49 +1768,46 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             </div>
           );
         })()}
-        <div className="absolute right-[10px] top-[84px] z-[1000] flex flex-col gap-1">
-          <button type="button" aria-pressed={trackUp} onClick={() => { if (!trackUp) recenter(); toggleTrackUp(); }}
-            title={trackUp ? 'Track up: the map turns with your track. Tap for north up.' : 'North up. Tap for track up: the map turns with your track.'}
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${trackUp ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            {trackUp ? 'TRK↑' : 'N↑'}
-          </button>
-          <button type="button" aria-pressed={showVrp} onClick={toggleVrp} title="Visual reporting points"
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${showVrp ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            VRP
-          </button>
-          <button type="button" aria-pressed={showFix} onClick={toggleFix} title="IFR/GNSS fixes (AIP ENR 4.4)"
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${showFix ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            IFR
-          </button>
-          <button type="button" aria-pressed={showNavaid} onClick={toggleNavaid} title="Radio navaids: VOR, DME (AIP ENR 4.1)"
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${showNavaid ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            NAV
-          </button>
-          <button type="button" aria-pressed={showObstacle} onClick={toggleObstacle} title="Obstacles of 100 m or more (AIP ENR 5.4)"
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${showObstacle ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            OBS
-          </button>
-          <button type="button" aria-pressed={showTraffic} onClick={toggleTraffic} title="Traffic: aircraft sending ADS-B (online)"
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${showTraffic ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            TFC
-          </button>
-          {profileFits && (
-            <button type="button" aria-pressed={showProfile} onClick={toggleProfile} title="The route from the side along the bottom: terrain, cloud, the planned path and where you are"
-              className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${showProfile ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-              PRF
-            </button>
-          )}
-          <button type="button" aria-pressed={voiceOn} onClick={toggleVoice} title="Spoken warnings (traffic, terrain, airspace, fuel…)"
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${voiceOn ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            VOX
-          </button>
-          <button type="button" aria-pressed={hudMode !== 'off'} onClick={() => { cycleHud(); setSwapped(false); }}
-            aria-label={`HUD: ${hudMode === 'off' ? 'off' : hudMode === 'map' ? 'on the map' : 'horizon inset'}`}
-            title="HUD: speed and altitude tapes, bank and horizon (worked out from the GPS: no gyro). Tap for off → on the map → horizon inset; tap the inset to swap it with the map."
-            className={`rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${hudMode !== 'off' ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
-            {hudMode === 'inset' ? 'HUD ▣' : 'HUD'}
-          </button>
-        </div>
+        {(() => {
+          // Which way up the map is always shows; the rest is in the menu. Rows along the top where a
+          // column would cover the altitude tape (a phone, the full horizon) or not fit.
+          const rows = horizonMain || (!!frameSize && frameSize.w > 0 && (frameSize.w < MENU_COLUMN_W || frameSize.h < MENU_COLUMN_H));
+          const look = (on: boolean) => `rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${rows ? 'min-h-[40px]' : ''} ${on ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`;
+          const button = (label: string, on: boolean, onClick: () => void, title: string, name?: string) => (
+            <button key={label} type="button" aria-pressed={on} aria-label={name} onClick={onClick} title={title} className={look(on)}>{label}</button>
+          );
+          return (
+            <div className={`pointer-events-none absolute right-[10px] z-[1001] flex flex-col items-end gap-1 ${horizonMain ? 'top-2' : 'top-[84px]'}`}>
+              <div className="pointer-events-auto flex gap-1">
+                {button(trackUp ? 'TRK↑' : 'N↑', trackUp, () => { if (!trackUp) recenter(); toggleTrackUp(); },
+                  trackUp ? 'Track up: the map turns with your track. Tap for north up.' : 'North up. Tap for track up: the map turns with your track.')}
+                <button type="button" aria-expanded={menuOpen} aria-controls="nav-map-menu"
+                  aria-label={`Map and display options${voiceOn ? '' : ' (spoken warnings off)'}`}
+                  title={menuOpen ? 'Hide the options' : `Show the options${voiceOn ? '' : ' (spoken warnings are off)'}`}
+                  onClick={() => { if (horizonMain) setHorizonMenuOpen(o => !o); else toggleMapMenu(); }}
+                  className={`${look(false)} flex min-w-[40px] items-center justify-center gap-1`}>
+                  {menuOpen ? <X className="h-4 w-4"/> : <Layers className="h-4 w-4"/>}
+                  {!voiceOn && <VolumeX className="h-4 w-4 text-amber-400"/>}
+                </button>
+              </div>
+              {menuOpen && (
+                <div id="nav-map-menu" role="group" aria-label="Map and display options"
+                  className={rows ? 'pointer-events-auto grid grid-cols-4 gap-1 rounded-lg bg-slate-950/80 p-1' : 'pointer-events-auto flex flex-col gap-1'}>
+                  {button('VRP', showVrp, toggleVrp, 'Visual reporting points')}
+                  {button('IFR', showFix, toggleFix, 'IFR/GNSS fixes (AIP ENR 4.4)')}
+                  {button('NAV', showNavaid, toggleNavaid, 'Radio navaids: VOR, DME (AIP ENR 4.1)')}
+                  {button('OBS', showObstacle, toggleObstacle, 'Obstacles (Sweden: 100 m or more, AIP ENR 5.4; elsewhere openAIP, unofficial)')}
+                  {button('TFC', showTraffic, toggleTraffic, 'Traffic: aircraft sending ADS-B (online)')}
+                  {profileFits && button('PRF', showProfile, toggleProfile, 'The route from the side along the bottom: terrain, cloud, the planned path and where you are')}
+                  {button('VOX', voiceOn, toggleVoice, 'Spoken warnings (traffic, terrain, airspace, fuel…)')}
+                  {button(hudMode === 'inset' ? 'HUD ▣' : 'HUD', hudMode !== 'off', () => { cycleHud(); setSwapped(false); },
+                    'HUD: speed and altitude tapes, bank and horizon (worked out from the GPS: no gyro). Tap for off → on the map → horizon inset; tap the inset to swap it with the map.',
+                    `HUD: ${hudMode === 'off' ? 'off' : hudMode === 'map' ? 'on the map' : 'horizon inset'}`)}
+                </div>
+              )}
+            </div>
+          );
+        })()}
         {!follow && fix && (
           <button type="button" onClick={recenter} style={{ bottom: strip + 12 }} className="absolute right-3 z-[1000] flex items-center gap-1 rounded-md bg-slate-900 px-3 py-2 text-sm shadow-lg">
             <Crosshair className="h-4 w-4"/> Centre

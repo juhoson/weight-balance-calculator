@@ -7,6 +7,7 @@ interface AttitudeProps {
   vsFpm: number | null;
   trackDeg: number | null;
   bankDeg: number;
+  turnDps: number;
   pathDeg: number;
   /** The HUD's scale: fits it to the box (the inset is small, the full view larger). */
   scale: number;
@@ -21,7 +22,7 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
  * and moving with the flight path. Both come from the GPS (the turn and the climb), not a gyro,
  * which it says in the corner.
  */
-const Attitude: React.FC<AttitudeProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, pathDeg, scale }) => {
+const Attitude: React.FC<AttitudeProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale }) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
   return (
@@ -33,7 +34,7 @@ const Attitude: React.FC<AttitudeProps> = ({ speedKt, altFt, vsFpm, trackDeg, ba
             background: 'linear-gradient(to bottom, #1d4ed8 0%, #3b82f6 49.8%, #f8fafc 49.8%, #f8fafc 50.1%, #8a5a2b 50.1%, #4a2c12 100%)',
           }}/>
       </div>
-      <Hud speedKt={speedKt} altFt={altFt} vsFpm={vsFpm} trackDeg={trackDeg} bankDeg={bankDeg} pathDeg={pathDeg} centred scale={scale}/>
+      <Hud speedKt={speedKt} altFt={altFt} vsFpm={vsFpm} trackDeg={trackDeg} bankDeg={bankDeg} turnDps={turnDps} pathDeg={pathDeg} centred scale={scale}/>
       <span className="pointer-events-none absolute bottom-1 right-1.5 text-[9px] font-semibold uppercase tracking-wide text-white/80">GPS · no gyro</span>
     </div>
   );

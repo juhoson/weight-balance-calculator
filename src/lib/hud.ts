@@ -34,6 +34,23 @@ export function bankFor(turnDps: number, speedKt: number | null): number {
   return Math.max(-MAX_BANK, Math.min(MAX_BANK, deg));
 }
 
+/** The trends show where the turn and the climb lead this far ahead, s. */
+export const TREND_S = 6;
+/** A standard-rate turn, °/s. */
+export const STANDARD_RATE_DPS = 3;
+/** Less than this is GPS noise, not a trend. */
+const TREND_MIN_DPS = 0.3, TREND_MIN_FPM = 50;
+
+/** How far the track turns in the next 6 s at this rate, degrees (right positive); 0 when it's only noise. */
+export function turnTrendDeg(turnDps: number): number {
+  return Math.abs(turnDps) < TREND_MIN_DPS ? 0 : turnDps * TREND_S;
+}
+
+/** How much the altitude changes in the next 6 s at this climb rate, ft (up positive); 0 when it's only noise. */
+export function altTrendFt(vsFpm: number | null | undefined): number {
+  return vsFpm == null || Math.abs(vsFpm) < TREND_MIN_FPM ? 0 : (vsFpm / 60) * TREND_S;
+}
+
 /** The flight path angle from the climb rate and ground speed, degrees (up positive). */
 export function pathAngle(vsFpm: number | null | undefined, speedKt: number | null): number {
   if (vsFpm == null || !speedKt || speedKt < HUD_MIN_KT) return 0;

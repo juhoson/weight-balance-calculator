@@ -561,3 +561,51 @@ test('the map in the inset turns with the track too, and north up stays north up
     w.ResizeObserver = before;
   }
 });
+
+test('the options: hidden and shown with one button (remembered), track up always there, and VOX off marked', async () => {
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+  const menu = await screen.findByRole('button', { name: 'Map and display options' });
+  expect(menu).toHaveAttribute('aria-expanded', 'true'); // a wide screen
+  fireEvent.click(screen.getByRole('button', { name: 'VOX' }));
+  fireEvent.click(menu);
+  expect(screen.queryByRole('button', { name: 'VRP' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'TRK↑' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Map and display options (spoken warnings off)' })).toHaveAttribute('aria-expanded', 'false');
+  expect(localStorage.getItem('nav.menuOpen')).toBe('no');
+});
+
+test('on a phone the options start hidden', async () => {
+  const width = window.innerWidth;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 });
+  try {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+    const menu = await screen.findByRole('button', { name: 'Map and display options' });
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'VRP' })).toBeNull();
+    fireEvent.click(menu);
+    expect(screen.getByRole('button', { name: 'VRP' })).toBeInTheDocument();
+  } finally {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
+  }
+});
+
+test('over the full horizon the options start hidden each time, and the map keeps its own choice', async () => {
+  localStorage.setItem('nav.hudMode', 'inset');
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+  const swap = () => fireEvent.click(screen.getByRole('button', { name: 'Horizon: make it the main view' }));
+  await screen.findByRole('button', { name: 'Horizon: make it the main view' });
+  expect(screen.getByRole('button', { name: 'VRP' })).toBeInTheDocument();
+  swap();
+  expect(screen.queryByRole('button', { name: 'VRP' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Map and display options' }));
+  // Rows along the top, not a column over the altitude.
+  expect(screen.getByRole('group', { name: 'Map and display options' })).toHaveClass('grid');
+  fireEvent.click(screen.getByRole('button', { name: 'Map: make it the main view' }));
+  expect(screen.getByRole('group', { name: 'Map and display options' })).not.toHaveClass('grid');
+  swap();
+  expect(screen.queryByRole('button', { name: 'VRP' })).toBeNull();
+  expect(localStorage.getItem('nav.menuOpen')).toBeNull();
+});
