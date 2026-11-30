@@ -51,7 +51,9 @@ import {
   airspaceSummary, restrictedAhead, roundedRoute, routeLengthNm, turnRadiusNm,
 } from '../../lib/navigation';
 import { distanceNm, type Forecast, forecastAt, fromOf, speedOf, type Wind, windNow } from '../../lib/openMeteo';
-import { fetchTerrain, glideArea, type GlideInput, headingFor, reachesField, terrainAlert, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
+import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
+import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
+import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 
 export interface NavigationModeProps {
   /** The planned flight; null flies without a route (GPS only): everything around the aircraft instead. */
@@ -370,6 +372,15 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     fetchTerrain(grid, abort.signal).then(setTerrain, () => undefined);
     return () => abort.abort();
   }, [started, trip, route, areaCenter]);
+  // The ground right under the route, closer together than the grid (kept from planning): for the height above ground.
+  const [ground, setGround] = React.useState<TerrainPoint[] | null>(null);
+  React.useEffect(() => {
+    setGround(null);
+    if (!started || route.length < 2) return undefined;
+    let live = true;
+    terrainProfile(route).then(t => { if (live) setGround(t); }, () => undefined);
+    return () => { live = false; };
+  }, [started, route]);
   const airspacesAt = trip ? airspacesFetchedAt : areaAirspaces ? fetchedAtOf(areaAirspaces) : null;
   const closeRef = React.useRef<() => void>(onClose);
   useWakeLock(started !== null);
@@ -969,6 +980,14 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const terrainNow = React.useMemo(
     () => (fix ? terrainAlert(fix, fix.trackDeg, fix.altFt, fix.speedKt, fix.vsFpm ?? null, terrain, airfields) : null),
     [fix, terrain, airfields]);
+  const aglFt = React.useMemo(() => {
+    if (fix?.altFt == null) return null;
+    const under = groundUnder(fix, route.length > 1 ? activeLeg(route, fix) : null, ground, terrain);
+    return under == null ? null : Math.max(0, Math.floor((fix.altFt - under) / 50) * 50);
+  }, [fix, route, ground, terrain]);
+  // Low is expected at an airfield: no colours there.
+  const aglClass = aglFt == null || (fix && airfields.some(f => distanceNm(fix.lat, fix.lon, f.lat, f.lon) <= NEAR_FIELD_NM)) ? 'text-slate-300'
+    : aglFt < LOW_AGL_FT ? 'font-bold text-red-400' : aglFt < CAUTION_AGL_FT ? 'font-bold text-amber-300' : 'text-slate-300';
   // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
   // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
   const warningKey: Record<DismissKind, string | null> = {
@@ -1155,7 +1174,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             {' '}Keep the app in front with the screen on.
           </p>
           <p className="text-xs text-slate-400">
-            Terrain and obstacle warnings come from GPS altitude, a 90 m elevation model and the AIP&apos;s obstacles of 100 m or more
+            Height above ground (AGL) and the terrain and obstacle warnings come from GPS altitude, samples of a 90 m elevation model and the AIP&apos;s obstacles of 100 m or more
             (not complete): they can be late or missing. Keep a lookout and your own margins.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -1202,7 +1221,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         <div className="order-1 grid grid-cols-[1fr_1fr_1fr_1.6fr_auto] gap-px border-b border-slate-700 bg-slate-700 lg:landscape:grid-cols-2">
           <div className={cell}><span className={small}>GS kt</span><span className={big}>{fix?.speedKt != null ? Math.round(fix.speedKt) : '-'}</span></div>
           <div className={cell}><span className={small}>TRK °T</span><span className={big}>{fix?.trackDeg != null ? pad3(fix.trackDeg) : '-'}</span></div>
-          <div className={cell}><span className={small}>GPS alt ft</span><span className={big}>{fix?.altFt != null ? ft(fix.altFt) : '-'}</span></div>
+          <div className={cell}><span className={small}>GPS alt ft</span><span className={big}>{fix?.altFt != null ? ft(fix.altFt) : '-'}</span>
+            <span className={`text-xs tabular-nums ${aglClass}`} title="Height above ground, approximate: GPS altitude less the highest ground in the elevation model around here; – where it isn't known closely enough">
+              AGL {aglFt == null ? '–' : `≈ ${ft(aglFt)}`}
+            </span>
+          </div>
           <div className={`${cell} ${directTo ? '!bg-red-900' : ''}`}>
             <span className={small}>{directTo ? 'Direct to' : 'Next'} {targetLabel}</span>
             <span className={big}>{toTarget ? `${nmText(toTarget.nm)} NM` : '-'}</span>

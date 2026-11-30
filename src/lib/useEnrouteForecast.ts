@@ -5,7 +5,7 @@ import type { EnrouteForecast, RouteWeather } from '../types/route';
 export const MIN_ALTITUDE_FT = 500;
 export const MAX_ALTITUDE_FT = 18000;
 const ALTITUDE_KEY = 'cruiseAltitudeFt';
-const DEFAULT_ALTITUDE_FT = 3000;
+export const DEFAULT_ALTITUDE_FT = 3000;
 
 export const validAltitude = (ft: number) => ft >= MIN_ALTITUDE_FT && ft <= MAX_ALTITUDE_FT;
 

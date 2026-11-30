@@ -40,6 +40,8 @@ interface RouteMapProps {
   arrival?: ArrivalPlan | null;
   /** Makes an airport tapped on the map the departure, called with its code. */
   onDepartureChange?: (code: string) => void;
+  /** Offers an airport tapped on the map as the destination, with a VFR route planned to it; called with its code. */
+  onDestination?: (code: string) => void;
   /**
    * The map planner: the map fills its box (the page around it is the planner), moves with one
    * finger and zooms with the wheel.
@@ -147,7 +149,7 @@ export function resetMapStatus(): void {
 /** The route on a map, with openAIP's airspace on top. */
 const RouteMap: React.FC<RouteMapProps> = ({
   airports, onWaypointsChange, maxWaypoints = 18, reportingPoints = [], onArrivalChange, departureClimb = null, arrival = null,
-  onDepartureChange, planner = false,
+  onDepartureChange, onDestination, planner = false,
 }) => {
   const container = React.useRef<HTMLDivElement>(null);
   /** While plotting a course: what a click on the map does. */
@@ -312,6 +314,8 @@ const RouteMap: React.FC<RouteMapProps> = ({
     map.on('popupclose', () => container.current?.classList.remove('route-map--popup'));
     mapRef.current = map;
     return () => {
+      // Removing the map ends a pan under way, which would ask again for a map that's gone.
+      map.off('moveend', loadArea);
       clearTimeout(timer);
       asked = -1;
       resized?.disconnect();
@@ -325,6 +329,8 @@ const RouteMap: React.FC<RouteMapProps> = ({
   const editRef = React.useRef(onWaypointsChange);
   const departureRef = React.useRef(onDepartureChange);
   departureRef.current = onDepartureChange;
+  const destinationRef = React.useRef(onDestination);
+  destinationRef.current = onDestination;
   editRef.current = onWaypointsChange;
   const arrivalRef = React.useRef(onArrivalChange);
   arrivalRef.current = onArrivalChange;
@@ -459,6 +465,14 @@ const RouteMap: React.FC<RouteMapProps> = ({
         box.appendChild(document.createElement('br'));
         box.appendChild(b);
       };
+      if (kind === 'airport' && destinationRef.current && p.code !== shown[0]?.code) {
+        action('Add as destination', () => {
+          // Straight there until the route is planned, without moving the map.
+          edited.current = `${shown[0].code}|${p.code}`;
+          setPending({ base: key, airports: [shown[0], p] });
+          destinationRef.current?.(p.code);
+        });
+      }
       if (editable && between.length < maxWaypoints) {
         action(kind === 'vrp' ? 'Route via this point' : 'Route via this airport', () => {
           const i = bestInsert(shown, p);

@@ -26,6 +26,8 @@ import {genericKey} from '../lib/aircraftCatalog';
 import {loadEmptyOverrides, saveEmptyOverrides, type EmptyOverrides} from '../lib/emptyOverrides';
 import {cn} from '../lib/utils';
 import RouteSection from './route/RouteSection';
+import HeightPanel, { type RouteClearance } from './route/HeightAboveGround';
+import { heightsAlong } from '../lib/heightAboveGround';
 import ObstaclePanel, { useRouteObstacles } from './route/ObstaclePanel';
 import { terrainProfile, type TerrainPoint } from '../lib/terrainProfile';
 import { keepLoadingLayouts } from '../lib/airportLayout';
@@ -911,20 +913,36 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   const routePoints = React.useMemo(() => (trip ? [trip.departure, ...(trip.waypoints ?? []), trip.arrival] : []), [trip]);
   const obstaclePath = React.useMemo<PathPoint[]>(() => airspaceCheck?.path
     ?? [{ nm: 0, ft: altitudeFt }, { nm: trip?.distanceNm ?? 0, ft: altitudeFt }], [airspaceCheck, altitudeFt, trip]);
-  const { list: routeObstacles } = useRouteObstacles(routePoints, obstaclePath);
+  const { list: routeObstacles, failed: obstaclesFailed } = useRouteObstacles(routePoints, obstaclePath);
   // The departure's and arrival's layouts (runways, taxiways) fetched while planning, online, so the
   // navigation map has them on the device from the start (the first fetch of a field can take a minute).
   const layoutFields = trip ? [trip.departure, trip.arrival].filter(a => a.type !== 'point').map(a => a.code).join(',') : '';
   React.useEffect(() => (layoutFields ? keepLoadingLayouts(layoutFields.split(','), () => undefined) : undefined), [layoutFields]);
   // The ground along the route for the profile, from the elevation model (the forecast's own is averaged per segment).
   const [routeTerrain, setRouteTerrain] = React.useState<TerrainPoint[] | null>(null);
+  const [terrainFailed, setTerrainFailed] = React.useState(false);
+  /** While a VFR route is planned or loaded, the one shown is about to go: its ground would use up the free limit. */
+  const [planningRoute, setPlanningRoute] = React.useState(false);
+  const routeSettling = planningRoute || weather.loading;
   React.useEffect(() => {
     setRouteTerrain(null);
-    if (routePoints.length < 2) return undefined;
+    setTerrainFailed(false);
+    if (routePoints.length < 2 || routeSettling) return undefined;
     let live = true;
-    terrainProfile(routePoints).then(t => { if (live) setRouteTerrain(t.length > 1 ? t : null); }, () => undefined);
-    return () => { live = false; };
-  }, [routePoints]);
+    const timer = setTimeout(() => terrainProfile(routePoints).then(t => {
+      if (!live) return;
+      setRouteTerrain(t.length > 1 ? t : null);
+      setTerrainFailed(t.length <= 1);
+    }, () => { if (live) setTerrainFailed(true); }), 500);
+    return () => { live = false; clearTimeout(timer); };
+  }, [routePoints, routeSettling]);
+  const clearance = React.useMemo<RouteClearance | null>(() => (trip && trip.distanceNm > 0 ? {
+    heights: routeTerrain ? heightsAlong(routeTerrain, obstaclePath, trip.distanceNm) : [],
+    totalNm: trip.distanceNm,
+    terrain: routeTerrain ? 'ok' : terrainFailed ? 'failed' : 'loading',
+    obstacles: routeObstacles,
+    obstaclesFailed,
+  } : null), [trip, routeTerrain, terrainFailed, obstaclePath, routeObstacles, obstaclesFailed]);
   const obstacleBasis = airspaceCheck ? 'the planned path' : `${altitudeFt.toLocaleString('en')} ft`;
   const avoid = React.useMemo<AvoidHandler | undefined>(() => {
     if (!trip || !airspaceCheck) return undefined;
@@ -1110,6 +1128,8 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
               onChange={setRoute}
               altitudes={routeAltitudes}
               onLoad={loadRouteWithAltitudes}
+              clearance={clearance}
+              onPlanning={setPlanningRoute}
               weather={weather}
               maxCrosswindKt={aircraft.performance.maxDemoCrosswind}
               onUseLocation={() => locateNearest(false)}
@@ -1129,6 +1149,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
                 arrivalFt={trip.arrival.elevationFt ?? null}
                 obstacles={routeObstacles}
                 terrainProfile={routeTerrain}
+                heights={clearance?.heights}
                 altitudeFt={altitudeFt}
                 onAltitudeChange={setAltitudeFt}
                 departure={departure}
@@ -1155,6 +1176,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
             {trip && (
               <AirspacePanel state={airspaces} checks={airspaceCheck?.checks ?? []} basis={airspaceCheck?.basis ?? ''} swedenControl={swedenControl} avoid={avoid}/>
             )}
+            {trip && clearance && <HeightPanel clearance={clearance} legs={legsOf(trip)}/>}
             {trip && trip.distanceNm > 0 && (
               <ObstaclePanel route={routePoints} path={obstaclePath} basis={obstacleBasis}/>
             )}
@@ -1320,7 +1342,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
             fuel={navFuel}
             profile={hasRoute && trip && windPlan?.ok ? {
               legs: windPlan.legs, altitudeFt, profile: windPlan.profile, airspaces: airspaceCheck?.checks, reported: reportedClouds,
-              arrivalFt: trip.arrival.elevationFt ?? null, obstacles: routeObstacles, terrainProfile: routeTerrain,
+              arrivalFt: trip.arrival.elevationFt ?? null, obstacles: routeObstacles, terrainProfile: routeTerrain, heights: clearance?.heights,
             } : null}
             onClose={() => setNavigating(false)}
           />

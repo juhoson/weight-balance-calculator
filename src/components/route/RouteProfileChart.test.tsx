@@ -226,3 +226,10 @@ it('gives a cloud a puffy top', () => {
   expect(cloudPath(0, 40, 10, 40)).toMatch(/^M0\.0,40\.0L0\.0,17\.0(Q[^Q]+){3}L40\.0,40\.0Z$/);
   expect(cloudPath(10, 5, 10, 40)).toBe('');
 });
+
+test('the lowest height above ground is marked, and the path coloured where it is low', () => {
+  const heights = [0, 10, 20, 30, 40, 50].map(nm => ({ nm, groundFt: nm === 20 ? 2700 : 500, pathFt: 3000, aglFt: nm === 20 ? 300 : 2500 }));
+  render(<RouteProfileChart legs={legs()} altitudeFt={3000} heights={heights}/>);
+  expect(screen.getByText('300 ft AGL')).toBeInTheDocument();
+  expect(screen.getByTestId('profile-agl').querySelectorAll('path.stroke-red-600')).toHaveLength(1);
+});

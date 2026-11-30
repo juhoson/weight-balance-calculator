@@ -9,6 +9,7 @@ import AvoidAirspace from './AvoidAirspace';
 import { isCruisingLevel } from '../../lib/suggestAltitude';
 import { vfrLevel } from '../../lib/avoidAirspace';
 import type { CloudLayer } from '../../lib/metarTaf';
+import { type HeightPoint, lowestHeight, lowStretches } from '../../lib/heightAboveGround';
 import type { TerrainPoint } from '../../lib/terrainProfile';
 import { OBSTACLE_MARGIN_FT, obstacleText, type RouteObstacle } from '../../lib/obstacles';
 
@@ -31,6 +32,8 @@ interface RouteProfileChartProps {
   obstacles?: RouteObstacle[];
   /** The ground along the route (elevation model, every ~½ NM); without it, the forecast model's average per segment. */
   terrainProfile?: TerrainPoint[] | null;
+  /** The height above ground along the path: the lowest is marked, and the path coloured where it's low. */
+  heights?: HeightPoint[];
   /** Where the aircraft is (navigation mode): NM along the route and its altitude. */
   aircraft?: { nm: number; ft: number | null } | null;
   /** A strip without the legend or anything to tap, this tall (navigation mode). */
@@ -111,7 +114,7 @@ type Active = { kind: 'segment'; i: number; hover?: boolean } | { kind: 'airspac
  * segment, or hover the wind strip along the top, for its weather; tap an airspace box for its
  * limits and frequency. The nav log below has the same numbers as a table.
  */
-const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt, profile, airspaces = [], avoid, onLegAltitude, reported = [], arrivalFt = null, obstacles = [], terrainProfile = null, aircraft = null, compact }) => {
+const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt, profile, airspaces = [], avoid, onLegAltitude, reported = [], arrivalFt = null, obstacles = [], terrainProfile = null, heights = [], aircraft = null, compact }) => {
   const HEIGHT = compact?.height ?? FULL_HEIGHT;
   const uid = React.useId().replace(/[^a-zA-Z0-9]/g, '');
   const [ref, width] = useWidth<HTMLDivElement>(600);
@@ -154,6 +157,8 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
   const groundEnd = terrainProfile && terrainProfile.length > 1 ? terrainProfile[terrainProfile.length - 1].nm : 0;
   const groundLine = terrainProfile && groundEnd > 0
     ? terrainProfile.map(t => `L${x((t.nm / groundEnd) * totalNm).toFixed(1)},${y(t.ft).toFixed(1)}`).join('') : null;
+  const lowest = lowestHeight(heights, totalNm);
+  const low = lowStretches(heights, totalNm);
   const boundaries = legs.map(l => l.segments[0]?.segment.startNm).filter((nm): nm is number => nm !== undefined);
   const codes = [...legs.map(l => l.leg.from), legs[legs.length - 1].leg.to];
   // Each leg's altitude (its middle), and whether it's a VFR cruising level for the leg's courses.
@@ -215,6 +220,7 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
         )}
         <span className="flex items-center gap-1"><span className="inline-block w-4 border-t-2 border-dashed border-sky-600 dark:border-sky-400"/> 0 °C level</span>
         <span className="flex items-center gap-1"><span className="inline-block h-3 w-4 rounded-sm bg-stone-400/60 dark:bg-stone-600/70"/> {groundLine ? 'Terrain along the route' : 'Terrain (model average)'}</span>
+        {lowest && <span>AGL: lowest height above ground en route (path amber under 1,000 ft, red under 500)</span>}
         {obstacles.length > 0 && (
           <span className="flex items-center gap-1"><svg width="8" height="12" aria-hidden="true"><path d="M4,0 L1,4 L7,4 Z M4,3 V12" className="fill-stone-700 stroke-stone-700 dark:fill-stone-200 dark:stroke-stone-200" strokeWidth={1.5}/></svg>
             Obstacle within 5 NM{obstacles.some(o => o.clearanceFt < OBSTACLE_MARGIN_FT) ? ` (red: under ${OBSTACLE_MARGIN_FT} ft below the path)` : ''}</span>
@@ -395,6 +401,25 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
             <line x1={M.left} x2={M.left + plotW} y1={y(altitudeFt)} y2={y(altitudeFt)} className="stroke-primary" strokeWidth={2}/>
           )}
 
+          {/* Too low over the ground: the path in amber (under 1,000 ft) or red (under 500); and the lowest height en route. */}
+          <g aria-hidden="true" data-testid="profile-agl">
+            {low.map(s => {
+              const pts = heights.filter(p => p.nm >= s.fromNm && p.nm <= s.toNm);
+              return <path key={s.fromNm} fill="none" strokeWidth={5} strokeLinecap="round" strokeOpacity={0.8}
+                className={s.warn ? 'stroke-red-600 dark:stroke-red-400' : 'stroke-amber-500'}
+                d={`M${x(s.fromNm)},${y(pts[0].pathFt)}${pts.map(p => `L${x(p.nm)},${y(p.pathFt)}`).join('')}`}/>;
+            })}
+            {lowest && (
+              <>
+                <line x1={x(lowest.nm)} x2={x(lowest.nm)} y1={y(lowest.pathFt)} y2={y(lowest.groundFt)} className="stroke-foreground" strokeWidth={1} strokeDasharray="2 2"/>
+                <text x={Math.min(Math.max(x(lowest.nm), M.left + 34), M.left + plotW - 34)} y={Math.min(y(lowest.pathFt) + 22, M.top + plotH - 4)} textAnchor="middle"
+                  className="fill-foreground text-[10px] font-semibold tabular-nums" paintOrder="stroke" stroke="var(--background, white)" strokeWidth={3} strokeOpacity={0.7}>
+                  {(Math.floor(lowest.aglFt / 50) * 50).toLocaleString('en')} ft AGL
+                </text>
+              </>
+            )}
+          </g>
+
           {/* Waypoints */}
           {[...boundaries, totalNm].map((nm, i) => (
             <g key={i}>
@@ -517,7 +542,7 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
           })}
         </svg>
         {shown && (
-          <Tooltip s={shown} left={x(shown.segment.startNm + shown.segment.distanceNm / 2)} width={width}
+          <Tooltip s={shown} heights={heights} left={x(shown.segment.startNm + shown.segment.distanceNm / 2)} width={width}
             // Away from the cruise line, so the flight path stays in view.
             below={y(altitudeFt) < M.top + plotH / 2} onClose={() => setActive(null)}/>
         )}
@@ -531,9 +556,10 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
 };
 
 /** A segment's details; tap it (or its ×) to close. Sits above or below the cruise line, never on it. */
-const Tooltip: React.FC<{ s: SegmentPlan; left: number; width: number; below: boolean; onClose: () => void }> = ({
-  s, left, width, below, onClose,
+const Tooltip: React.FC<{ s: SegmentPlan; heights: HeightPoint[]; left: number; width: number; below: boolean; onClose: () => void }> = ({
+  s, heights, left, width, below, onClose,
 }) => {
+  const agl = heights.filter(p => p.nm >= s.segment.startNm && p.nm <= s.segment.startNm + s.segment.distanceNm).map(p => p.aglFt);
   const w = 200;
   const clamped = Math.min(Math.max(left - w / 2, 0), Math.max(0, width - w));
   return (
@@ -547,6 +573,7 @@ const Tooltip: React.FC<{ s: SegmentPlan; left: number; width: number; below: bo
       <p className="font-medium">{Math.round(s.segment.startNm)}–{Math.round(s.segment.startNm + s.segment.distanceNm)} NM · {utc(s.departs)}–{utc(s.arrives)}</p>
       <p>Wind {pad3(s.wind.fromTrue)}°/{Math.round(s.wind.kt)} kt{s.wind.tempC !== null ? ` · ${Math.round(s.wind.tempC)} °C` : ''}</p>
       <p>MH {pad3(s.magneticHeading)}° · GS {Math.round(s.groundSpeedKt)} kt</p>
+      {agl.length > 0 && <p>Above ground: lowest ≈ {(Math.floor(Math.min(...agl) / 50) * 50).toLocaleString('en')} ft</p>}
       <p>Cloud base {s.cloudBaseFt === null ? 'none (no broken layer)' : `≈ ${s.cloudBaseFt.toLocaleString('en')} ft`}</p>
       <p>0 °C {s.freezingLevelFt === null ? 'above 18,000 ft' : s.segment.groundFt !== null && s.freezingLevelFt <= s.segment.groundFt ? 'at the ground' : `≈ ${s.freezingLevelFt.toLocaleString('en')} ft`}</p>
     </div>

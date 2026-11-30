@@ -30,6 +30,10 @@ function withNames(r: RouteWeather): RouteWeather {
 }
 
 const aerodromes = new Map<string, Promise<AerodromeInfo | null>>();
+/** An airport's reporting points (none when they can't be had), each named after itself. */
+export const airportReportingPoints = (code: string): Promise<RouteReportingPoint[]> =>
+  aerodromeOf(code).then(info => (info?.reportingPoints ?? []).map(p => asRoutePoint(code, p)));
+
 /** An airport's reporting points, asked once per page load; null when they can't be had. */
 function aerodromeOf(code: string): Promise<AerodromeInfo | null> {
   let p = aerodromes.get(code);

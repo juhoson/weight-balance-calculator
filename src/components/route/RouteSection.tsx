@@ -4,6 +4,8 @@ import type { ArrivalPlan, RunwayEnd } from '../../lib/arrival';
 import { ArrowDown, ArrowLeftRight, ArrowUp, Crosshair, Loader2, Maximize2, Plus, RefreshCw, X } from 'lucide-react';
 import AirportField from './AirportField';
 import WeatherCard from './WeatherCard';
+import { LowRouteWarning, type RouteClearance } from './HeightAboveGround';
+import { useVfrPlanner, VfrRouteBanner } from './VfrRoutePlan';
 import OfflineMapStatus from './OfflineMapStatus';
 import SavedRoutesButton from './SavedRoutesDialog';
 import ImportFlightPlanButton, { MAX_IMPORTED_WAYPOINTS } from './ImportFlightPlanDialog';
@@ -31,6 +33,10 @@ interface RouteSectionProps {
   /** Saved with a route, and given back when one is loaded. */
   altitudes?: RouteAltitudes;
   onLoad?: (route: PlannedRoute, altitudes?: RouteAltitudes) => void;
+  /** The planned path against the ground and obstacles, warned of by the map. */
+  clearance?: RouteClearance | null;
+  /** Told when a VFR route starts and stops being planned. */
+  onPlanning?: (planning: boolean) => void;
   weather: RouteWeatherState;
   maxCrosswindKt: number;
   onUseLocation: () => void;
@@ -50,7 +56,7 @@ const pad3 = (n: number) => String(Math.round(n)).padStart(3, '0');
 /** Departure, waypoints and arrival, and the weather at each and along the way. */
 const RouteSection: React.FC<RouteSectionProps> = ({
   route, onChange, altitudes, onLoad, weather, maxCrosswindKt, onUseLocation, locating, locationError, defaultNote, signedIn, climb,
-  arrival = null, landingOptions = [], onLandingChange,
+  arrival = null, landingOptions = [], onLandingChange, clearance = null, onPlanning,
 }) => {
   const { data } = weather;
   // Out on the runway heading to 700 ft before turning on course (the runway into the wind).
@@ -91,6 +97,9 @@ const RouteSection: React.FC<RouteSectionProps> = ({
       ? suggestReportingPoints(data.departure, data.arrival, weather.reportingPoints)
       : []
   ), [data, route.from, route.to, route.via.length, suggestFor, weather.reportingPoints]);
+  const vfr = useVfrPlanner(route, onChange, data, altitudes?.cruiseAltitudeFt, MAX_WAYPOINTS);
+  const planning = vfr.planning && !weather.error;
+  React.useEffect(() => { onPlanning?.(planning); }, [onPlanning, planning]);
   const isLocal = data && data.distanceNm === 0;
   const [planner, setPlanner] = React.useState(false);
   const legs = data?.legs ?? [];
@@ -202,10 +211,18 @@ const RouteSection: React.FC<RouteSectionProps> = ({
           onWaypointsChange: isLocal ? undefined : setVia, maxWaypoints: MAX_WAYPOINTS, reportingPoints: weather.reportingPoints,
           onArrivalChange: isLocal ? undefined : (code: string) => pick(route.from, code),
           onDepartureChange: (code: string) => set({ from: code, to: isLocal ? code : route.to }),
+          onDestination: (code: string) => { setSuggestFor(null); vfr.flyTo(code); },
           departureClimb: isLocal ? null : climbOut, arrival: isLocal ? null : arrival,
         };
+        const notes = (
+          <>
+            <VfrRouteBanner planner={vfr} failed={!!weather.error}/>
+            {!isLocal && clearance && <LowRouteWarning clearance={clearance}/>}
+          </>
+        );
         return (
           <>
+            {notes}
             <div className="flex justify-end">
               <Button type="button" variant="outline" size="sm" onClick={() => setPlanner(true)}>
                 <Maximize2 className="mr-1 h-4 w-4"/> Map planner
@@ -218,7 +235,7 @@ const RouteSection: React.FC<RouteSectionProps> = ({
               <MapPlanner onClose={() => setPlanner(false)}
                 summary={isLocal ? `Local flight from ${data.departure.code}`
                   : `${routeChain([data.departure.code, ...(data.waypoints ?? []).map(w => w.code), data.arrival.code])} · ${Math.round(data.distanceNm)} NM`}
-                loading={weather.loading}>
+                loading={weather.loading} banner={notes}>
                 <React.Suspense fallback={<div className="h-full w-full bg-muted"/>}>
                   <RouteMap {...mapProps} planner/>
                 </React.Suspense>
@@ -303,7 +320,7 @@ const RouteSection: React.FC<RouteSectionProps> = ({
  * waypoint there or shows the airspace; airports and reporting points are routed via, flown to or
  * departed from. The route summary stays along the top; Done (or Escape) goes back.
  */
-const MapPlanner: React.FC<{ summary: string; loading: boolean; onClose: () => void; children: React.ReactNode }> = ({ summary, loading, onClose, children }) => {
+const MapPlanner: React.FC<{ summary: string; loading: boolean; banner?: React.ReactNode; onClose: () => void; children: React.ReactNode }> = ({ summary, loading, banner, onClose, children }) => {
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.leaflet-popup')) onClose(); };
     document.addEventListener('keydown', key);
@@ -322,9 +339,11 @@ const MapPlanner: React.FC<{ summary: string; loading: boolean; onClose: () => v
         </div>
         <Button type="button" onClick={onClose}>Done</Button>
       </div>
+      {banner}
       <div className="min-h-0 flex-1">{children}</div>
       <p className="border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
-        Tap the map for the airspace there and to add a waypoint; tap an airport or reporting point to route via it, fly to it or depart from it.
+        Tap the map for the airspace there and to add a waypoint; tap an airport or reporting point to route via it or depart from it.
+        To plan a VFR route, tap an airport and choose Depart from here, then another and Add as destination.
         Drag a waypoint to move it.
       </p>
     </div>

@@ -224,6 +224,23 @@ describe('with the map laid out', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  test('with only a departure, an airport in view can be added as the destination', async () => {
+    (fetchMapStatus as jest.Mock).mockResolvedValue({ airspace: false, minZoom: 4, maxZoom: 14 });
+    (fetchMapArea as jest.Mock).mockResolvedValue({
+      airports: [{ code: 'ESSU', name: 'Eskilstuna', type: 'small', lat: 59.3511, lon: 16.7083 }],
+      reportingPoints: [], complete: true, reportingPointsAvailable: false,
+    });
+    const onDestination = jest.fn();
+    const { container } = render(<RouteMap airports={[route[0]]} onDestination={onDestination} onDepartureChange={jest.fn()}/>);
+    await waitFor(() => expect(container.querySelectorAll('.area-airport')).toHaveLength(1));
+    fireEvent.click(container.querySelector('.area-airport') as Element);
+    expect(await screen.findByRole('button', { name: 'Depart from here' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add as destination' }));
+    expect(onDestination).toHaveBeenCalledWith('ESSU');
+    // Drawn straight there at once.
+    await waitFor(() => expect(container.querySelectorAll('.route-map-leg')).toHaveLength(1));
+  });
+
   test('an airport in view can be routed via', async () => {
     (fetchMapStatus as jest.Mock).mockResolvedValue({ airspace: false, minZoom: 4, maxZoom: 14 });
     (fetchMapArea as jest.Mock).mockResolvedValue({

@@ -56,7 +56,7 @@ const ObstaclePanel: React.FC<{ route: At[]; path: PathPoint[]; basis: string }>
         </div>
       )}
       {list.length === 0 ? (
-        <p className="text-muted-foreground">None listed near the route.</p>
+        <p className="text-muted-foreground">None listed near the route (only Sweden&apos;s are in the list).</p>
       ) : others.length > 0 && (
         <Curtain id="route.obstacles" title={warnings.length ? 'Others' : 'Highest'}
           summary={`${others.length}, all at least ${OBSTACLE_MARGIN_FT} ft below ${basis}`}>
@@ -64,7 +64,7 @@ const ObstaclePanel: React.FC<{ route: At[]; path: PathPoint[]; basis: string }>
         </Curtain>
       )}
       <p className={stale ? 'text-xs font-semibold text-amber-700 dark:text-amber-400' : 'text-xs text-muted-foreground'}>
-        AIP ENR 5.4, {obstaclesAiracText(data.dates)}{stale ? ', out of date: check the AIP' : ''}. Only obstacles of 100 m or more,
+        AIP ENR 5.4, {obstaclesAiracText(data.dates)}{stale ? ', out of date: check the AIP' : ''}. Sweden only, and only obstacles of 100 m or more,
         and LFV notes the list is not complete: lower masts, wind turbines and power lines are not in it.
       </p>
     </section>
