@@ -66,6 +66,8 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>The navigation mode shows where you are on the route, your ground speed and track, and the airspace around you. Location is used only while the app is open on screen, never in the background.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>The navigation mode shows where you are on the route, your ground speed and track, and the airspace around you.</string>
 	<key>UIRequiresFullScreen</key>
