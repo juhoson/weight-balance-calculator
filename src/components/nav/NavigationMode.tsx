@@ -261,6 +261,21 @@ function useHudMode(): [HudMode, () => void] {
   return [mode, cycle];
 }
 
+/** The warnings the pilot can dismiss: each stays hidden and quiet until it changes. */
+type DismissKind = 'traffic' | 'floor' | 'fuel' | 'terrain' | 'obstacle';
+const DISMISS_KINDS: DismissKind[] = ['traffic', 'floor', 'fuel', 'terrain', 'obstacle'];
+/** A dismissed terrain warning comes back after this long if the ground is still close. */
+const TERRAIN_REARM_MS = 60_000;
+
+function DismissButton({ what, onClick, className = '' }: { what: string; onClick: () => void; className?: string }) {
+  return (
+    <button type="button" aria-label={`Dismiss ${what}`} title="Dismiss: hidden and quiet until it changes" onClick={onClick}
+      className={`-my-1 -mr-1.5 self-center rounded p-2 opacity-80 hover:bg-black/15 hover:opacity-100 ${className}`}>
+      <X className="h-4 w-4"/>
+    </button>
+  );
+}
+
 function useShown(key: string, initial: boolean): [boolean, () => void] {
   const [shown, setShown] = React.useState(() => {
     try { const v = localStorage.getItem(key); return v == null ? initial : v === 'yes'; } catch { return initial; }
@@ -973,6 +988,35 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const terrainNow = React.useMemo(
     () => (fix ? terrainAlert(fix, fix.trackDeg, fix.altFt, fix.speedKt, fix.vsFpm ?? null, terrain, airfields) : null),
     [fix, terrain, airfields]);
+  // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
+  // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
+  const warningKey: Record<DismissKind, string | null> = {
+    traffic: conflict ? conflict.hex : null,
+    floor: floor ? floor.airspace.id : null,
+    fuel: fuelLow && fuelNow ? (fuelNow.minutesToReserve <= FUEL_WARN_MIN ? 'reserve' : 'destination') : null,
+    terrain: terrainNow ? terrainNow.kind : null,
+    obstacle: ahead ? `${ahead.name}:${ahead.topFt}` : null,
+  };
+  const [dismissed, setDismissed] = React.useState<Partial<Record<DismissKind, { key: string; at: number }>>>({});
+  const warningSig = DISMISS_KINDS.map(k => warningKey[k] ?? '').join('|');
+  React.useEffect(() => {
+    setDismissed(d => {
+      const kept = DISMISS_KINDS.filter(k => d[k] && d[k]?.key === warningKey[k]);
+      return kept.length === Object.keys(d).length ? d : Object.fromEntries(kept.map(k => [k, d[k]]));
+    });
+  }, [warningSig]);
+  const showWarning = (kind: DismissKind): boolean => {
+    const key = warningKey[kind], d = dismissed[kind];
+    if (key == null) return false;
+    if (!d || d.key !== key) return true;
+    return kind === 'terrain' && !!fix && fix.at - d.at >= TERRAIN_REARM_MS;
+  };
+  const dismiss = (kind: DismissKind) => {
+    const key = warningKey[kind];
+    if (key != null) setDismissed(d => ({ ...d, [kind]: { key, at: fix?.at ?? Date.now() } }));
+  };
+  const showTrafficWarning = showWarning('traffic'), showFloor = showWarning('floor'), showFuel = showWarning('fuel');
+  const showTerrain = showWarning('terrain'), showObstacleWarning = showWarning('obstacle');
 
   React.useEffect(() => {
     const map = mapRef.current, o = own.current;
@@ -1034,17 +1078,17 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // Spoken warnings: each said once when it appears (again if it goes and comes back).
   const [voiceOn, toggleVoice] = useShown(VOICE_KEY, true);
   const spoken: Array<{ key: string; message: Clip[] }> = [];
-  if (conflict) spoken.push({ key: 'traffic', message: ['traffic', clockClip(conflict.clock)] });
-  if (terrainNow) spoken.push({ key: `terrain:${terrainNow.kind}`, message: [terrainNow.kind === 'ahead' ? 'terrain-ahead' : 'too-low'] });
-  if (ahead) spoken.push({ key: `obstacle:${ahead.name}:${ahead.topFt}`, message: ['obstacle-ahead'] });
+  if (conflict && showTrafficWarning) spoken.push({ key: 'traffic', message: ['traffic', clockClip(conflict.clock)] });
+  if (terrainNow && showTerrain) spoken.push({ key: `terrain:${terrainNow.kind}`, message: [terrainNow.kind === 'ahead' ? 'terrain-ahead' : 'too-low'] });
+  if (ahead && showObstacleWarning) spoken.push({ key: `obstacle:${ahead.name}:${ahead.topFt}`, message: ['obstacle-ahead'] });
   if (restricted && restricted.airspace.id !== permittedId) {
     const kind: Clip = restricted.prohibited ? 'prohibited-ahead' : restricted.airspace.type === 'D' ? 'danger-ahead' : 'restricted-ahead';
     spoken.push({ key: `restricted:${restricted.airspace.id}`,
       message: restricted.prohibited ? [kind] : [kind, inMinutesClip(restricted.minutes), 'get-permission'] });
   }
-  if (floor) spoken.push({ key: `floor:${floor.airspace.id}`, message: ['level-off'] });
+  if (floor && showFloor) spoken.push({ key: `floor:${floor.airspace.id}`, message: ['level-off'] });
   if (callMin != null && next && next.airspace.id !== calledId) spoken.push({ key: `call:${next.airspace.id}`, message: ['call-now', inMinutesClip(callMin)] });
-  if (fuelLow && fuelNow) spoken.push({ key: `fuel:${fuelNow.minutesToReserve <= FUEL_WARN_MIN ? 'reserve' : 'destination'}`,
+  if (fuelLow && fuelNow && showFuel) spoken.push({ key: `fuel:${fuelNow.minutesToReserve <= FUEL_WARN_MIN ? 'reserve' : 'destination'}`,
     message: [fuelNow.minutesToReserve <= FUEL_WARN_MIN ? 'fuel-reserve' : 'fuel-destination'] });
   if (switchTanks) spoken.push({ key: `tanks:${tankSwitchedAt ?? 0}`, message: [fuel?.pumpForSwitch ? 'pump-on-switch-tanks' : 'switch-tanks'] });
   if (pumpOffDue) spoken.push({ key: `pump:${tankSwitchedAt ?? 0}`, message: ['pump-off'] });
@@ -1267,7 +1311,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             </div>
           );
         })()}
-        {conflict && (
+        {conflict && showTrafficWarning && (
           <div role="alert" aria-label="Traffic" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-amber-500 px-3 py-1.5 font-bold text-slate-950">
             <TriangleAlert className="h-4 w-4 self-center"/>
             <span>TRAFFIC {conflict.clock} O&apos;CLOCK {nmText(conflict.nm)} NM</span>
@@ -1276,6 +1320,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                 : `${ft(Math.abs(conflict.dAltFt))} ft ${conflict.dAltFt > 0 ? 'above' : 'below'}`}
             </span>
             <span className="ml-auto font-normal">{trafficName(conflict)}{conflict.type ? ` ${conflict.type}` : ''}</span>
+            <DismissButton what="traffic warning" onClick={() => dismiss('traffic')}/>
           </div>
         )}
         {restricted && restricted.airspace.id !== permittedId && (() => {
@@ -1302,13 +1347,14 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             </div>
           );
         })()}
-        {floor && (
+        {floor && showFloor && (
           <div role="alert" aria-label="Airspace above" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 text-white">
             <TriangleAlert className="h-4 w-4 self-center"/>
             <span className="font-bold">LEVEL OFF: {floor.airspace.name} from {floor.airspace.lower.label}</span>
             <span className="text-sm">
               {ft(floor.gapFt)} ft above you, climbing. {adviceFor(floor.airspace).severity === 'clearance' ? 'Clearance needed to enter.' : 'Permission needed to enter.'}
             </span>
+            <DismissButton what="level off warning" onClick={() => dismiss('floor')} className="ml-auto"/>
           </div>
         )}
         {callMin != null && next && next.airspace.id !== calledId && (() => {
@@ -1322,7 +1368,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             </div>
           );
         })()}
-        {fuelLow && fuelNow && fuel && (
+        {fuelLow && fuelNow && fuel && showFuel && (
           <div role="alert" aria-label="Fuel" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 text-white">
             <TriangleAlert className="h-4 w-4 self-center"/>
             <span className="font-bold">
@@ -1333,6 +1379,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <span className="text-sm">
               reserve {Math.round(fuel.reserveLiters)} L · about {Math.max(0, Math.round(fuelNow.remainingL))} L left at {Math.round(fuel.litersPerHour)} L/h from takeoff: check the gauges
             </span>
+            <DismissButton what="fuel warning" onClick={() => dismiss('fuel')} className="ml-auto"/>
           </div>
         )}
         {switchTanks && fix && (
@@ -1367,7 +1414,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <button type="button" className="ml-auto rounded bg-slate-600 px-2 py-0.5 text-xs font-semibold" onClick={() => setQnhSet(true)}>Set</button>
           </div>
         )}
-        {terrainNow && (
+        {terrainNow && showTerrain && (
           <div role="alert" aria-label="Terrain" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 font-semibold text-white">
             <TriangleAlert className="h-4 w-4 self-center"/>
             {terrainNow.kind === 'ahead' ? (
@@ -1384,16 +1431,18 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                 <span className="ml-auto">CLIMB</span>
               </>
             )}
+            <DismissButton what="terrain warning" onClick={() => dismiss('terrain')}/>
           </div>
         )}
-        {ahead && (
-          <div role="alert" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 font-semibold text-white">
+        {ahead && showObstacleWarning && (
+          <div role="alert" aria-label="Obstacle" className="order-2 flex flex-wrap items-baseline gap-x-2 bg-red-700 px-3 py-1.5 font-semibold text-white">
             <TriangleAlert className="h-4 w-4 self-center"/>
             <span>OBSTACLE {nmText(ahead.nm)} NM {pad3(ahead.bearingDeg)}°</span>
             <span className="font-normal">{obstacleKind(ahead.type)} {ahead.name}</span>
             <span className="ml-auto tabular-nums">
               top {ft(ahead.topFt)} ft MSL · {ahead.clearanceFt >= 0 ? `${ft(ahead.clearanceFt)} ft below you` : `${ft(-ahead.clearanceFt)} ft above you`}
             </span>
+            <DismissButton what="obstacle warning" onClick={() => dismiss('obstacle')}/>
           </div>
         )}
         {aipStale && (

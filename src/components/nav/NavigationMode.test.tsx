@@ -391,6 +391,26 @@ test('traffic near the aircraft is on the map with its height, and one heading f
   expect(screen.getByRole('alert', { name: 'Traffic' })).toBeInTheDocument();
 });
 
+test('a dismissed traffic warning stays hidden while it is the same aircraft', async () => {
+  (fetchTraffic as jest.Mock).mockResolvedValue([{
+    hex: '4ab4d9', callsign: 'SEABC', registration: 'SE-ABC', type: 'PA28', lat: 59.59, lon: 16.765, altFt: 2200, altFromPressure: false,
+    onGround: false, gsKt: 100, trackDeg: 270, vsFpm: 0, seenS: 1,
+  }]);
+  let tick: PositionCallback = () => undefined;
+  const at = (lon: number) => ({ timestamp: Date.now(), coords: { latitude: 59.59, longitude: lon, altitude: 609.6, speed: 51.4, heading: 90, accuracy: 8 } } as GeolocationPosition);
+  const watchPosition = jest.fn((ok: PositionCallback) => { tick = ok; ok(at(16.7)); return 1; });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch: jest.fn() } });
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  await screen.findByRole('alert', { name: 'Traffic' });
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss traffic warning' }));
+  expect(screen.queryByRole('alert', { name: 'Traffic' })).toBeNull();
+  // Still on the map, and still hidden on the next fix.
+  expect(screen.getByText('+02 SE-ABC')).toBeInTheDocument();
+  act(() => tick(at(16.705)));
+  expect(screen.queryByRole('alert', { name: 'Traffic' })).toBeNull();
+});
+
 test('on the way in, the planned landing runway is asked about, and another can be chosen', async () => {
   localStorage.clear();
   let tick: PositionCallback = () => undefined;
