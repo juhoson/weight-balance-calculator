@@ -6,7 +6,7 @@ in the demo account (two **TODO**s; the field takes 4,000 characters), attach th
 ---
 
 1. SCREEN RECORDING
-Attached: build 21 on a physical iPad mini (A17 Pro), iPadOS 27.2.1. From launch: safety notice; aircraft and loading; VFR route with weather and airspace; creating an account; navigation mode with the demo flight; ending it; deleting the account. A second clip, joined on, shows launching the app and logging in to an existing account. Sound removed.
+Attached: build 21 on a physical iPad mini (A17 Pro), iPadOS 27.2.1. From launch: safety notice; aircraft and loading; VFR route with weather and airspace; creating an account; navigation mode with the demo flight; ending it; deleting the account. Joined on is a clip from build 22 (same sign-in code): logging in to the demo account, then saving and reopening a route. It starts at the sign-in form, after a mistyped email. Trimmed; sound removed.
 
 2. PURPOSE AND AUDIENCE
 For any private pilot flying light aircraft under visual flight rules (VFR). It is a public app: anyone can use it, and no club membership is needed. Before flight: weight and balance, route, weather, airspace and obstacle checks, a printable briefing and an ICAO flight plan. In flight: a moving map with airspace, frequencies, nearby airfields and warnings (traffic, terrain, airspace, fuel). It replaces paper sheets and several websites. It is a planning aid, not certified navigation equipment.
