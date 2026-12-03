@@ -54,6 +54,7 @@ import {
 import { distanceNm, type Forecast, forecastAt, fromOf, speedOf, type Wind, windNow } from '../../lib/openMeteo';
 import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
+import { horizonRunwayOf, runwayPicture } from '../../lib/horizonRunway';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 
 export interface NavigationModeProps {
@@ -524,6 +525,22 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   /** Counts the maps made, so what's set on the map is set again on a new one. */
   const [mapGen, setMapGen] = React.useState(0);
   layoutsRef.current = layouts;
+  // The runway on the artificial horizon: the landing one within 10 NM of it, else the takeoff one
+  // while on it or just past it (each drawn only when ahead).
+  const landingOnHorizon = React.useMemo(() => (trip && arrival
+    ? horizonRunwayOf(trip.arrival, arrival.landing, arrival.points[arrival.points.length - 1], layouts[trip.arrival.code] ?? null)
+    : null), [trip, arrival, layouts]);
+  const takeoffOnHorizon = React.useMemo(() => (trip && takeoff && rollStart
+    ? horizonRunwayOf(trip.departure, takeoff, rollStart, depLayout?.code === trip.departure.code ? depLayout.layout : null)
+    : null), [trip, takeoff, rollStart, depLayout]);
+  const runwayAhead = React.useMemo(() => {
+    if (!fix || fix.trackDeg == null) return null;
+    const eye = { lat: fix.lat, lon: fix.lon, altFt: fix.altFt, trackDeg: fix.trackDeg };
+    const landing = landingOnHorizon ? runwayPicture(landingOnHorizon, eye) : null;
+    if (landing) return landing;
+    const out = takeoffOnHorizon ? runwayPicture(takeoffOnHorizon, eye) : null;
+    return out && out.nm <= 3 ? out : null;
+  }, [fix, landingOnHorizon, takeoffOnHorizon]);
   /** The map zooms itself by the phase of flight until the pilot zooms. */
   const autoZoom = React.useRef(true);
   /** Set while the map zooms itself, so its own zoom isn't taken for the pilot's. */
@@ -1719,7 +1736,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         {hudMode === 'inset' && started && fix && (() => {
           const attitude = (scale: number) => (
             <Attitude speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
-              bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}/>
+              bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}
+              runway={runwayAhead}/>
           );
           return horizonMain ? (
             <>

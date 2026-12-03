@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import Attitude, { attitudeScale } from './Attitude';
+import { endAlong, runwayPicture } from '../../lib/horizonRunway';
 
 it('a horizon behind the HUD: tilted by the bank, moved by the flight path, said to be from the GPS', () => {
   render(<Attitude speedKt={98} altFt={2500} vsFpm={500} trackDeg={90} bankDeg={20} turnDps={3} pathDeg={3} scale={0.5}/>);
@@ -19,4 +20,20 @@ it('fits the HUD to the box', () => {
 test('on a phone the climb bar beside the altitude fits on the screen too', () => {
   // It ends 160 px from the centre, at scale 1.
   [375, 390, 430].forEach(w => expect(160 * attitudeScale(w, 600, 0.8, 1.8)).toBeLessThanOrEqual(w / 2));
+});
+
+it('draws the runway ahead on the horizon, tilting with it, with its label and, close enough, its numbers', () => {
+  const start = { lat: 59.6, lon: 16.6 };
+  const rwy = { ident: '36', start, end: endAlong(start, 0, 2000 / 0.3048), widthM: 45, elevationFt: 100 };
+  const far = runwayPicture(rwy, { lat: 59.6 - 2 / 60, lon: 16.6, altFt: 100 + 637, trackDeg: 0 });
+  const { rerender } = render(<Attitude speedKt={70} altFt={737} vsFpm={-370} trackDeg={0} bankDeg={10} turnDps={0} pathDeg={-3} scale={1.5} runway={far}/>);
+  const drawn = screen.getByTestId('horizon-runway');
+  expect(drawn.style.transform).toBe(screen.getByTestId('attitude-horizon').style.transform);
+  expect(screen.getByTestId('horizon-runway-label')).toHaveTextContent('RWY 36 · 2.0 NM');
+  expect(drawn.querySelectorAll('text')).toHaveLength(1); // too far to read the numbers
+  const near = runwayPicture(rwy, { lat: 59.6 - 0.1 / 60, lon: 16.6, altFt: 100 + 32, trackDeg: 0 });
+  rerender(<Attitude speedKt={70} altFt={132} vsFpm={-370} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={-3} scale={1.5} runway={near}/>);
+  expect(screen.getByTestId('horizon-runway').querySelectorAll('text')[0]).toHaveTextContent('36');
+  rerender(<Attitude speedKt={70} altFt={132} vsFpm={-370} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={-3} scale={1.5}/>);
+  expect(screen.queryByTestId('horizon-runway')).toBeNull();
 });

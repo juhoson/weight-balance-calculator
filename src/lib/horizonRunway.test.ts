@@ -1,0 +1,73 @@
+import { defaultWidthM, endAlong, horizonRunwayOf, runwayAxis, runwayPicture, type HorizonRunway } from './horizonRunway';
+
+// A runway 2,000 m long heading north (00), 30 m wide, at 100 ft.
+const start = { lat: 59.6, lon: 16.6 };
+const rwy: HorizonRunway = { ident: '36', start, end: endAlong(start, 0, 2000 / 0.3048), widthM: 30, elevationFt: 100 };
+/** `nm` south of the threshold, on the extended centreline. */
+const onFinal = (nm: number) => ({ lat: start.lat - nm / 60, lon: start.lon });
+const ftOnGlide = (nm: number, glideDeg = 3) => 100 + Math.tan((glideDeg * Math.PI) / 180) * nm * 6076.12;
+
+it('knows the runway\'s length and heading from its two ends', () => {
+  const { lengthM, headingDeg } = runwayAxis(rwy);
+  expect(lengthM).toBeCloseTo(2000, 0);
+  expect(headingDeg).toBeCloseTo(0, 3);
+  expect(defaultWidthM(8000)).toBe(45);
+  expect(defaultWidthM(2788)).toBe(30);
+  expect(defaultWidthM(null)).toBe(30);
+});
+
+it('on a 3° final, the threshold is 3° below the horizon, straight ahead, and the runway narrows away', () => {
+  const pic = runwayPicture(rwy, { ...onFinal(2), altFt: ftOnGlide(2), trackDeg: 0 })!;
+  expect(pic.nm).toBeCloseTo(2, 2);
+  expect(pic.threshold![0]).toBeCloseTo(0, 3);
+  expect(pic.threshold![1]).toBeCloseTo(-3, 1);
+  expect(pic.numbers).not.toBeNull();
+  const nearLeft = pic.outline[0], farLeft = pic.outline[16], farRight = pic.outline[17], nearRight = pic.outline[33];
+  expect(nearLeft[0]).toBeLessThan(0);
+  expect(nearRight[0]).toBeGreaterThan(0);
+  expect(nearRight[0] - nearLeft[0]).toBeGreaterThan(farRight[0] - farLeft[0]); // perspective
+  expect(farLeft[1]).toBeGreaterThan(nearLeft[1]); // the far end is nearer the horizon
+  expect(pic.dashes.length).toBeGreaterThan(20);
+  // The extended centreline runs back under the aircraft: straight down the middle, below the threshold.
+  expect(pic.approach.every(p => Math.abs(p[0]) < 1e-6)).toBe(true);
+});
+
+it('off to the side when the track points elsewhere, and gone when it is behind or too far', () => {
+  const right = runwayPicture(rwy, { ...onFinal(3), altFt: ftOnGlide(3), trackDeg: 340 })!;
+  expect(right.threshold![0]).toBeCloseTo(20, 0);
+  expect(runwayPicture(rwy, { ...onFinal(3), altFt: ftOnGlide(3), trackDeg: 180 })).toBeNull();
+  expect(runwayPicture(rwy, { ...onFinal(12), altFt: 3000, trackDeg: 0 })).toBeNull();
+});
+
+it('lined up for takeoff, the runway runs ahead to the horizon from just below the eye', () => {
+  const pic = runwayPicture(rwy, { ...start, altFt: 100, trackDeg: 0 });
+  expect(pic).not.toBeNull();
+  // A few metres up: everything ahead is just below the horizon, the far end nearly on it.
+  expect(pic!.outline[16][1]).toBeLessThan(0);
+  expect(pic!.outline[16][1]).toBeGreaterThan(-0.2);
+  // The threshold and its numbers are behind: only the runway ahead, without the extended centreline.
+  expect(pic!.threshold).toBeNull();
+  expect(pic!.numbers).toBeNull();
+  expect(pic!.approach).toEqual([]);
+  expect(Math.abs(pic!.outline[0][0])).toBeLessThan(45);
+  // Facing away from it (taking off the other way): not drawn.
+  expect(runwayPicture(rwy, { ...rwy.end, altFt: 100, trackDeg: 0 })).toBeNull();
+});
+
+it('builds the runway from the layout\'s far end, else the runway data\'s, else its length', () => {
+  const field = {
+    code: 'ESXX', name: 'Test', type: 'small_airport', lat: 59.6, lon: 16.6, elevationFt: 120, country: 'SE', municipality: '',
+    runways: [{ le: '01', he: '19', lengthFt: 8000, surface: 'ASP', leHeadingTrue: 0, heHeadingTrue: 180, headingEstimated: false,
+      leLat: 59.59, leLon: 16.6, heLat: 59.61, heLon: 16.6 }],
+  };
+  const end = { runway: '01', headingDeg: 0, lengthFt: 8000 };
+  const thr = { lat: 59.59, lon: 16.6 };
+  const layout = { code: 'ESXX', available: true, features: [
+    { kind: 'runway', ref: '01/19', widthM: 40, surface: 'asphalt', points: [[59.5901, 16.6], [59.6098, 16.6]] as Array<[number, number]> },
+  ] };
+  expect(horizonRunwayOf(field, end, thr, layout)).toEqual({ ident: '01', start: thr, end: { lat: 59.6098, lon: 16.6 }, widthM: 40, elevationFt: 120 });
+  expect(horizonRunwayOf(field, end, thr, null)).toMatchObject({ end: { lat: 59.61, lon: 16.6 }, widthM: 45 });
+  const bare = { ...field, runways: [{ ...field.runways[0], heLat: null, heLon: null }] };
+  const r = horizonRunwayOf(bare, end, thr, null);
+  expect(runwayAxis(r).lengthM).toBeCloseTo(8000 * 0.3048, 0);
+});
