@@ -37,6 +37,8 @@ interface RouteMapProps {
   onArrivalChange?: (code: string) => void;
   /** The climb-out on the runway heading: the line goes through it after the departure. */
   departureClimb?: DepartureClimb | null;
+  /** Where the takeoff roll starts (the takeoff runway's threshold): the line leaves from there, not the field's marker. */
+  departureStart?: { lat: number; lon: number } | null;
   /** The way in to the arrival's runway: the line ends at its threshold instead of the field. */
   arrival?: ArrivalPlan | null;
   /** Makes an airport tapped on the map the departure, called with its code. */
@@ -151,7 +153,7 @@ export function resetMapStatus(): void {
 
 /** The route on a map, with openAIP's airspace on top. */
 const RouteMap: React.FC<RouteMapProps> = ({
-  airports, onWaypointsChange, maxWaypoints = 18, reportingPoints = [], onArrivalChange, departureClimb = null, arrival = null,
+  airports, onWaypointsChange, maxWaypoints = 18, reportingPoints = [], onArrivalChange, departureClimb = null, departureStart = null, arrival = null,
   onDepartureChange, onDestination, planner = false,
 }) => {
   const container = React.useRef<HTMLDivElement>(null);
@@ -381,10 +383,13 @@ const RouteMap: React.FC<RouteMapProps> = ({
     const off: Array<() => void> = [];
     // The line goes out on the runway heading first; the waypoints and their handles stay as they are.
     const climbAt = departureClimb ? L.latLng(departureClimb.lat, departureClimb.lon) : null;
+    // …from the takeoff runway's threshold (at a large field the marker is between the runways).
+    const rollAt = departureStart ? L.latLng(departureStart.lat, departureStart.lon) : null;
     // …and ends on the way in to the runway's threshold instead of at the field.
     const inbound = arrival && points.length > 1 ? arrival.points.map(p => L.latLng(p.lat, p.lon)) : null;
     const flown = (pts: L.LatLng[]) => {
-      const out = climbAt && pts.length > 1 ? [pts[0], climbAt, ...pts.slice(1)] : pts;
+      const first = rollAt && pts.length > 1 ? rollAt : pts[0];
+      const out = pts.length > 1 ? [first, ...(climbAt ? [climbAt] : []), ...pts.slice(1)] : pts;
       return inbound ? [...out.slice(0, -1), ...inbound] : out;
     };
     const lines = points.length > 1 ? [
@@ -676,7 +681,7 @@ const RouteMap: React.FC<RouteMapProps> = ({
     };
     fit();
     return () => off.forEach(f => f());
-  }, [shownKey, vrpKey, status, editable, canMoveArrival, maxWaypoints, plotting, departureClimb, arrival, laidOut]);
+  }, [shownKey, vrpKey, status, editable, canMoveArrival, maxWaypoints, plotting, departureClimb, departureStart, arrival, laidOut]);
 
   // The airports in view and their reporting points, except those the route already shows.
   React.useEffect(() => {

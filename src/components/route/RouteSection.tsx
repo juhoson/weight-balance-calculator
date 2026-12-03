@@ -1,5 +1,5 @@
 import React from 'react';
-import { departureClimb } from '../../lib/departure';
+import { useDeparturePlan } from '../../lib/useDeparturePlan';
 import type { ArrivalPlan, RunwayEnd } from '../../lib/arrival';
 import { ArrowDown, ArrowLeftRight, ArrowUp, Crosshair, Loader2, Maximize2, Plus, RefreshCw, X } from 'lucide-react';
 import AirportField from './AirportField';
@@ -59,11 +59,9 @@ const RouteSection: React.FC<RouteSectionProps> = ({
   arrival = null, landingOptions = [], onLandingChange, clearance = null, onPlanning,
 }) => {
   const { data } = weather;
-  // Out on the runway heading to 700 ft before turning on course (the runway into the wind).
-  const climbOut = React.useMemo(() => (data
-    ? departureClimb(data.departure, data.points?.find(p => p.role === 'DEPARTURE')?.metar ?? null,
-      (data.waypoints ?? [])[0] ?? data.arrival, climb)
-    : null), [data, climb]);
+  // From the takeoff runway's threshold, out on the runway heading to 700 ft before turning on
+  // course (the runway into the wind): as navigation mode flies it.
+  const { start: takeoffStart, climbOut } = useDeparturePlan(data, climb);
   const known = React.useMemo(() => {
     const m = new Map<string, AirportInfo>();
     if (data) [data.departure, ...(data.waypoints ?? []), data.arrival].forEach(a => m.set(a.code, a));
@@ -212,7 +210,7 @@ const RouteSection: React.FC<RouteSectionProps> = ({
           onArrivalChange: isLocal ? undefined : (code: string) => pick(route.from, code),
           onDepartureChange: (code: string) => set({ from: code, to: isLocal ? code : route.to }),
           onDestination: (code: string) => { setSuggestFor(null); vfr.flyTo(code); },
-          departureClimb: isLocal ? null : climbOut, arrival: isLocal ? null : arrival,
+          departureClimb: isLocal ? null : climbOut, departureStart: isLocal ? null : takeoffStart, arrival: isLocal ? null : arrival,
         };
         const notes = (
           <>

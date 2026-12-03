@@ -320,3 +320,18 @@ test('the planner: the map fills its box and moves with one finger', async () =>
   expect(map.className).toContain('h-full');
   expect(screen.queryByText(/Tap the map for the airspace/)).toBeNull();
 });
+
+test('the route leaves from the takeoff runway\'s threshold, then the climb-out point, as navigation mode flies it', async () => {
+  (fetchMapStatus as jest.Mock).mockResolvedValue({ airspace: true, minZoom: 4, maxZoom: 14 });
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const L = require('leaflet');
+  const lines = jest.spyOn(L, 'polyline');
+  const start = { lat: 59.5785, lon: 16.6293 };
+  const climb = { lat: 59.6, lon: 16.64, runway: '01', headingDeg: 8, nm: 1.3, by: 'wind' as const };
+  const { container } = render(<RouteMap airports={route} departureStart={start} departureClimb={climb}/>);
+  await waitFor(() => expect(container.querySelector('.climb-label')).not.toBeNull());
+  const drawn = lines.mock.calls.map(c => (c[0] as Array<{ lat: number; lng: number }>).map(p => [p.lat, p.lng]));
+  expect(drawn.some(pts => pts.length === 3 && pts[0][0] === start.lat && pts[0][1] === start.lon
+    && pts[1][0] === climb.lat && pts[2][0] === route[1].lat)).toBe(true);
+  lines.mockRestore();
+});
