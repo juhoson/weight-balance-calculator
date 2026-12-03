@@ -41,6 +41,20 @@
 	redir @rootWithQuery /plan/?{query} permanent
 	redir /plan /plan/ permanent
 
+	# One link for QR codes, socials and flyers: an iPhone or iPad goes to the App Store, Android to
+	# Google Play, anything else (a computer; an iPad whose Safari says it is a Mac) to the homepage,
+	# which has both buttons. Temporary redirects, not cached, so the targets can change.
+	redir /app/ /app 302
+	handle /app {
+		header Cache-Control "no-store"
+		header Vary User-Agent
+		@appIos header_regexp User-Agent (?i)iphone|ipad|ipod
+		@appAndroid header_regexp User-Agent (?i)android
+		redir @appIos https://apps.apple.com/app/id6839482950 302
+		redir @appAndroid https://play.google.com/store/apps/details?id=com.flightplanningtool.app 302
+		redir * / 302
+	}
+
 	# Hashed bundles never change. One that doesn't exist (an old page asking for the previous
 	# version's chunk, or a request that reached the other container mid-deploy) is a plain 404
 	# that isn't cached: falling back to index.html here served HTML as JavaScript, cached for a
