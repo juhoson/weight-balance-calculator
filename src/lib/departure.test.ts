@@ -1,4 +1,4 @@
-import { departureClimb, type DepartureClimb, departureClimbLabel } from './departure';
+import { departureClimb, type DepartureClimb, departureClimbLabel, TAKEOFF_ROLL_NM, takeoffRunway } from './departure';
 import type { AirportInfo, Metar } from '../types/route';
 
 // Runway 12/30, the route heading south.
@@ -26,4 +26,28 @@ it('without a wind, takes the runway most along the course', () => {
 it('needs no climb-out when the course is along the runway, or the runways have no headings', () => {
   expect(departureClimb(dep, null, { lat: 59.4, lon: 17.13 }, null, summer)).toBeNull(); // ~120°
   expect(departureClimb({ ...dep, runways: [] }, metar(290, 12), south, null, summer)).toBeNull();
+});
+
+it('chooses a takeoff runway even when the course is along it, with its length', () => {
+  expect(takeoffRunway(dep, null, { lat: 59.4, lon: 17.13 }, summer)).toEqual({ runway: '12', headingDeg: 120, lengthFt: 3000, at: null, by: 'course' });
+  expect(takeoffRunway(dep, metar(290, 12), south, summer)).toMatchObject({ runway: '30', by: 'wind' });
+  expect(takeoffRunway({ ...dep, runways: [] }, null, south, summer)).toBeNull();
+});
+
+it('from the runway threshold, climbs out along the runway after the takeoff roll', () => {
+  // The threshold of 30: 1 NM south-east of the reference point, as at a field with it off the runway.
+  const threshold = { lat: dep.lat - 0.5 / 60, lon: dep.lon + (0.866 / 60) / Math.cos((dep.lat * Math.PI) / 180) };
+  const d = departureClimb(dep, metar(290, 12), south, { fpm: 700, kt: 79 }, summer, threshold) as DepartureClimb;
+  const fromRef = departureClimb(dep, metar(290, 12), south, { fpm: 700, kt: 79 }, summer) as DepartureClimb;
+  expect(d.nm).toBeCloseTo(fromRef.nm, 5);
+  const dist = Math.hypot((d.lat - threshold.lat) * 60, (d.lon - threshold.lon) * 60 * Math.cos((dep.lat * Math.PI) / 180));
+  expect(dist).toBeCloseTo(d.nm + TAKEOFF_ROLL_NM, 2);
+  const bearing = (Math.atan2((d.lon - threshold.lon) * Math.cos((dep.lat * Math.PI) / 180), d.lat - threshold.lat) * 180 / Math.PI + 360) % 360;
+  expect(bearing).toBeCloseTo(300, 0);
+});
+
+it('knows where the takeoff runway starts when the runway data does', () => {
+  const withEnds: AirportInfo = { ...dep, runways: [{ ...dep.runways[0], leLat: 59.59, leLon: 16.58, heLat: 59.61, heLon: 16.62 }] };
+  expect(takeoffRunway(withEnds, metar(290, 12), south, summer)).toMatchObject({ runway: '30', at: { lat: 59.61, lon: 16.62 } });
+  expect(takeoffRunway(withEnds, null, south, summer)).toMatchObject({ runway: '12', at: { lat: 59.59, lon: 16.58 } });
 });

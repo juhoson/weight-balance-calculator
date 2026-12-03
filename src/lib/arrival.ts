@@ -6,7 +6,7 @@
  * cleared. The runway is the one into the wind (the arrival's METAR), else the one most in line
  * with the way the route comes in; the pilot can choose another.
  */
-import type { AirportInfo, AirspaceView, Metar } from '../types/route';
+import type { AirportInfo, AirspaceView, Metar, Runway } from '../types/route';
 import { type AirportLayout, runwayEnds as layoutRunwayEnds } from './airportLayout';
 import { airspacesHere } from './navigation';
 import { courseDeg } from './openMeteo';
@@ -19,6 +19,8 @@ export interface RunwayEnd {
   /** True heading of the landing direction. */
   headingDeg: number;
   lengthFt: number | null;
+  /** The end's threshold, when the runway data has it. */
+  at?: At | null;
 }
 
 export interface LandingRunway extends RunwayEnd {
@@ -62,7 +64,7 @@ export function landingOptions(arr: AirportInfo, date = new Date()): RunwayEnd[]
   return seasonalRunways(arr.runways ?? [], date, arr.lat).usable.flatMap(r =>
     ([[r.le, r.leHeadingTrue], [r.he, r.heHeadingTrue]] as Array<[string, number | null]>)
       .filter(([name, h]) => !!name && !name.startsWith('H') && h != null)
-      .map(([runway, h]) => ({ runway, headingDeg: h as number, lengthFt: r.lengthFt })));
+      .map(([runway, h]) => ({ runway, headingDeg: h as number, lengthFt: r.lengthFt, at: endAt(r, runway) })));
 }
 
 /**
@@ -83,14 +85,22 @@ export function landingRunway(arr: AirportInfo, metar: Metar | null, inbound: At
   return { ...best, by: 'course' };
 }
 
+/** Where a runway end's threshold is, when the runway data has it. */
+export function endAt(r: Runway, runway: string): At | null {
+  const [lat, lon] = runway === r.le ? [r.leLat, r.leLon] : runway === r.he ? [r.heLat, r.heLon] : [null, null];
+  return lat != null && lon != null ? { lat, lon } : null;
+}
+
 /**
  * Where the runway starts: from the field's layout (OpenStreetMap) when it has the runway, else
- * half the runway's length back from the reference point (most small fields have it mid-runway).
+ * where the runway data (OurAirports) puts the end, else half the runway's length back from the
+ * reference point (most small fields have it mid-runway; a large one's is often between runways).
  */
 export function thresholdOf(arr: AirportInfo, end: RunwayEnd, layout?: AirportLayout | null): At {
   const way = layout?.features.find(f => f.kind === 'runway' && f.ref?.split('/').map(s => s.trim()).includes(end.runway));
   const mapped = way ? layoutRunwayEnds(way, 0).find(e => e.label === end.runway) : null;
   if (mapped) return { lat: mapped.at[0], lon: mapped.at[1] };
+  if (end.at) return end.at;
   const halfNm = (end.lengthFt ?? 2600) / 2 / FT_PER_NM;
   return ahead(arr, end.headingDeg + 180, halfNm);
 }

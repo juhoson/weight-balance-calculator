@@ -9,6 +9,11 @@ export interface Runway {
   heHeadingTrue: number | null;
   /** Heading estimated from the runway number (magnetic, a few degrees off). */
   headingEstimated: boolean;
+  /** Where each end's threshold is, when OurAirports has it. */
+  leLat?: number | null;
+  leLon?: number | null;
+  heLat?: number | null;
+  heLon?: number | null;
 }
 
 export interface AirportInfo {

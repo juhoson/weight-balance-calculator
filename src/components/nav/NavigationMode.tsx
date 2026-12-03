@@ -30,19 +30,19 @@ import { GENERIC_EMERGENCY_CHECKLIST, MAYDAY_CALL } from '../../lib/emergencyChe
 import { fullScreen, isNative, keepScreenOn, watchPosition } from '../../lib/native';
 import { cachedTileLayer } from '../../lib/tileCache';
 import { relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, trafficNear } from '../../lib/traffic';
-import { departureClimb, departureClimbLabel, DEPARTURE_TURN_FT } from '../../lib/departure';
+import { departureClimb, departureClimbLabel, DEPARTURE_TURN_FT, takeoffRunway } from '../../lib/departure';
 import Hud from './Hud';
 import Attitude, { attitudeScale } from './Attitude';
 import { nextBearing, TRACK_UP_AT, trackUpFrame } from '../../lib/trackUp';
 import { bankFor, nextTurn, pathAngle, type TurnState } from '../../lib/hud';
-import { type AirportLayout, keepLoadingLayouts } from '../../lib/airportLayout';
+import { type AirportLayout, keepLoadingLayouts, loadAirportLayout } from '../../lib/airportLayout';
 import { addLayoutPanes, drawAirportLayouts } from './airportLayer';
 import { loadAerodrome, useArrivalPlan } from '../../lib/useArrivalPlan';
 import { type FiledPlan, loadFiledPlan, storeFiledPlan } from '../../lib/icaoFlightPlan';
 import { type Clip, clockClip, digitClips, hush, inMinutesClip, say, unlockVoice } from '../../lib/voice';
 import { callDue, daylightWarning, floorAhead, type FuelPlan, FUEL_WARN_MIN, fuelState, PUMP_OFF_AFTER_MS, QNH_NM, tankSwitchDue } from '../../lib/flightWarnings';
 import { type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
-import { type ArrivalPoint, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
+import { type ArrivalPoint, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT, thresholdOf } from '../../lib/arrival';
 import RouteProfileChart from '../route/RouteProfileChart';
 import { useObstacles } from '../../lib/worldObstacles';
 import { heightText, heightUnknown, obstacleKey, OBSTACLE_AHEAD_NM, OBSTACLE_MARGIN_FT, obstacleAhead, obstacleKind, obstaclePopup, obstaclesAlong, obstacleSvg, obstacleText } from '../../lib/obstacles';
@@ -310,12 +310,33 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const [agreed, setAgreed] = React.useState(false);
   const route = React.useMemo(() => (trip ? [trip.departure, ...(trip.waypoints ?? []), trip.arrival] : []), [trip]);
   const labels = React.useMemo(() => routeLabels(route.map(a => a.code)), [route]);
-  // The route as flown: out on the runway heading to 700 ft first, then on course.
-  const climbOut = React.useMemo(() => (trip ? departureClimb(trip.departure,
-    trip.points?.find(p => p.role === 'DEPARTURE')?.metar ?? null, route[1] ?? trip.arrival, climb) : null), [trip, route, climb]);
-  const flownBase = React.useMemo(() => (climbOut
-    ? [route[0], { ...route[0], code: departureClimbLabel(climbOut), name: departureClimbLabel(climbOut), lat: climbOut.lat, lon: climbOut.lon, type: 'point' }, ...route.slice(1)]
-    : route), [route, climbOut]);
+  // The route as flown starts where the takeoff roll does: the takeoff runway's threshold, not the
+  // airport's reference point (at a large field that is between the runways, by the terminals).
+  // From the field's layout when it has the runway, else half the runway back from the reference point.
+  const depCode = trip?.departure.code ?? null;
+  const [depLayout, setDepLayout] = React.useState<{ code: string; layout: AirportLayout } | null>(null);
+  React.useEffect(() => {
+    if (!depCode) return undefined;
+    let live = true;
+    loadAirportLayout(depCode).then(l => { if (live && l) setDepLayout({ code: depCode, layout: l }); }, () => undefined);
+    return () => { live = false; };
+  }, [depCode]);
+  const depMetar = trip?.points?.find(p => p.role === 'DEPARTURE')?.metar ?? null;
+  const takeoff = React.useMemo(() => (trip ? takeoffRunway(trip.departure, depMetar, route[1] ?? trip.arrival) : null),
+    [trip, depMetar, route]);
+  const rollStart = React.useMemo(() => (trip && takeoff
+    ? thresholdOf(trip.departure, takeoff, depLayout?.code === trip.departure.code ? depLayout.layout : null) : null),
+  [trip, takeoff, depLayout]);
+  // Then out on the runway heading to 700 ft, then on course.
+  const climbOut = React.useMemo(() => (trip ? departureClimb(trip.departure, depMetar, route[1] ?? trip.arrival, climb, undefined, rollStart) : null),
+    [trip, depMetar, route, climb, rollStart]);
+  const flownBase = React.useMemo(() => {
+    if (!route.length) return route;
+    const start = rollStart ? { ...route[0], lat: rollStart.lat, lon: rollStart.lon } : route[0];
+    return climbOut
+      ? [start, { ...route[0], code: departureClimbLabel(climbOut), name: departureClimbLabel(climbOut), lat: climbOut.lat, lon: climbOut.lon, type: 'point' }, ...route.slice(1)]
+      : [start, ...route.slice(1)];
+  }, [route, climbOut, rollStart]);
   const baseLabels = React.useMemo(() => (climbOut ? [labels[0], `RWY ${climbOut.runway} · ${DEPARTURE_TURN_FT} ft`, ...labels.slice(1)] : labels), [labels, climbOut]);
   // …and in at the end: the way in to the landing runway's threshold (asked again on the way in).
   const [landingPick, setLandingPick] = React.useState<string | null>(landingRunway);

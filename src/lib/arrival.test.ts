@@ -37,6 +37,9 @@ describe('thresholdOf', () => {
     // 19 starts at the north end.
     expect(thresholdOf(esow, rwy19, layout)).toEqual({ lat: 59.601, lon: 16.636 });
   });
+  it('else where the runway data puts the end (a large field\'s reference point is often between runways)', () => {
+    expect(thresholdOf(esow, { ...rwy19, at: { lat: 59.6012, lon: 16.6385 } }, null)).toEqual({ lat: 59.6012, lon: 16.6385 });
+  });
   it('else half the runway back from the reference point', () => {
     const thr = thresholdOf(esow, rwy19, null);
     expect(thr.lat).toBeGreaterThan(esow.lat); // north of the middle
