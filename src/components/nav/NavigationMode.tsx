@@ -56,6 +56,7 @@ import { distanceNm, type Forecast, forecastAt, fromOf, speedOf, type Wind, wind
 import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
 import { horizonRunwayOf, runwayPicture } from '../../lib/horizonRunway';
+import { flightDirector, verticalPlan } from '../../lib/flightDirector';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 
 export interface NavigationModeProps {
@@ -111,6 +112,7 @@ const NAVAID_RANGE_NM = 40;
 const SHOW_OBSTACLE_KEY = 'nav.showObstacles';
 const SHOW_HUD_KEY = 'nav.showHud';
 const SHOW_PROFILE_KEY = 'nav.showProfile';
+const SHOW_FD_KEY = 'nav.showFd';
 const TRACK_UP_KEY = 'nav.trackUp';
 const SHOW_TRAFFIC_KEY = 'nav.showTraffic';
 const STATUS_OPEN_KEY = 'nav.statusOpen';
@@ -525,6 +527,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     const out = takeoffOnHorizon ? runwayPicture(takeoffOnHorizon, eye) : null;
     return out && out.nm <= 3 ? out : null;
   }, [fix, landingOnHorizon, takeoffOnHorizon]);
+  // The flight director (optional, on the horizon): the route as flown, at the planned vertical path.
+  const vertical = React.useMemo(() => (trip && flown.length > 1 ? verticalPlan(flown, {
+    depFt: trip.departure.elevationFt ?? 0, arrFt: trip.arrival.elevationFt ?? 0, cruiseFt: cruiseAltFt,
+    climbFpm: climb && climb.fpm > 0 ? climb.fpm : 600, climbKt: climb && climb.kt > 30 ? climb.kt : Math.round((cruiseKt > 40 ? cruiseKt : 100) * 0.7),
+    cruiseKt: cruiseKt > 40 ? cruiseKt : 100,
+  }) : null), [trip, flown, cruiseAltFt, climb, cruiseKt]);
   /** The map zooms itself by the phase of flight until the pilot zooms. */
   const autoZoom = React.useRef(true);
   /** Set while the map zooms itself, so its own zoom isn't taken for the pilot's. */
@@ -770,6 +778,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const menuOpen = horizonMain ? horizonMenuOpen : mapMenuOpen;
   const [trackUp, toggleTrackUp] = useShown(TRACK_UP_KEY, true);
   const [showProfile, toggleProfile] = useShown(SHOW_PROFILE_KEY, true);
+  const [showFd, toggleFd] = useShown(SHOW_FD_KEY, false);
   const profileFits = !!profile && profile.legs.length > 0 && !!frameSize && frameSize.w >= PROFILE_MIN_W && frameSize.h >= PROFILE_MIN_H;
   const strip = profileFits && showProfile && !!started ? PROFILE_H + 12 : 0;
   /** The horizon inset's (or, swapped, the small map's) width. */
@@ -1721,7 +1730,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           const attitude = (scale: number) => (
             <Attitude speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
               bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}
-              runway={runwayAhead}/>
+              runway={runwayAhead} fd={showFd && vertical && !directTo ? flightDirector(flown, vertical, fix) : null}/>
           );
           return horizonMain ? (
             <>
@@ -1823,6 +1832,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                   {button('TFC', showTraffic, toggleTraffic, 'Traffic: aircraft sending ADS-B (online)')}
                   {profileFits && button('PRF', showProfile, toggleProfile, 'The route from the side along the bottom: terrain, cloud, the planned path and where you are')}
                   {button('VOX', voiceOn, toggleVoice, 'Spoken warnings (traffic, terrain, airspace, fuel…)')}
+                  {hudMode === 'inset' && trip && button('FD', showFd, toggleFd,
+                    'Flight director on the horizon: magenta bars for the bank and climb that follow the planned route and altitudes, and the route ahead. From the GPS only: for orientation.')}
                   {button(hudMode === 'inset' ? 'HUD ▣' : 'HUD', hudMode !== 'off', () => { cycleHud(); setSwapped(false); },
                     'HUD: speed and altitude tapes, bank and horizon (worked out from the GPS: no gyro). Tap for off → on the map → horizon inset; tap the inset to swap it with the map.',
                     `HUD: ${hudMode === 'off' ? 'off' : hudMode === 'map' ? 'on the map' : 'horizon inset'}`)}

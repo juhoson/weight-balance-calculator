@@ -146,3 +146,16 @@ export function horizonRunwayOf(field: AirportInfo, end: { runway: string; headi
     elevationFt: field.elevationFt ?? 0,
   };
 }
+
+/**
+ * Any point at an altitude as seen from the aircraft, in the picture's degrees (right of the track,
+ * above the horizontal); null when nearer than ~50 m or further off the track than the picture shows.
+ */
+export function seenFrom(eye: { lat: number; lon: number; altFt: number; trackDeg: number }, p: At, ft: number): Deg | null {
+  const [e, n] = enu(eye, p);
+  const d = Math.hypot(e, n);
+  if (d < 50) return null;
+  const off = wrap180(deg(Math.atan2(e, n)) - eye.trackDeg);
+  if (Math.abs(off) > MAX_OFF_TRACK_DEG) return null;
+  return [off, deg(Math.atan2((ft - eye.altFt) * FT_TO_M, d))];
+}

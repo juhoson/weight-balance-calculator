@@ -37,3 +37,12 @@ it('draws the runway ahead on the horizon, tilting with it, with its label and, 
   rerender(<Attitude speedKt={70} altFt={132} vsFpm={-370} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={-3} scale={1.5}/>);
   expect(screen.queryByTestId('horizon-runway')).toBeNull();
 });
+
+it('the flight director: bars banked and moved to what to fly, the route ahead, and what it aims for', () => {
+  const fd = { bankDeg: -12, pathDeg: 3, xtkNm: 0.4, targetFt: 2500, line: [[[-2, -1], [-1, -0.5], [0, 0]]] as Array<Array<[number, number]>> };
+  render(<Attitude speedKt={90} altFt={2000} vsFpm={0} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={0} scale={1} fd={fd}/>);
+  // Against the aircraft symbol: bank 12° left, climb 3° (18 px up at 6 px per degree).
+  expect(screen.getByTestId('fd-bars').style.transform).toBe('rotate(-12.0deg) translateY(-18.0px)');
+  expect(screen.getByTestId('fd-route').querySelectorAll('polyline')).toHaveLength(2);
+  expect(screen.getByTestId('fd-label')).toHaveTextContent('FD · 2,500 ft · 0.4 NM R');
+});
