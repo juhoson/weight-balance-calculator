@@ -51,17 +51,20 @@
 
   <h2>Emergency track</h2>
   <p>If you open <strong>EMERGENCY</strong> in the navigation mode during a GPS flight, the app sends us your position,
-    altitude, speed, track and climb or descent from five minutes before you opened it, and what you do on that page (an
+    altitude, speed, direction, climb or descent and GPS accuracy from five minutes before you opened it, and what you do on that page (an
     airfield or landing spot chosen, the warnings shown, the checklists opened), until ten minutes after you close it or
     the flight ends, together with the aircraft's registration if you planned the flight with one. Without a connection it
     is kept on your device and sent when there is one.</p>
   <p>It is there so that the flight's last minutes can be found after an accident, even if the phone can't. You accept
-    it with the navigation mode's terms, and you can turn it off at any time under <strong>Profile → Settings →
+    it with the navigation mode's terms. It is on unless you turn it off, which you can do at any time under <strong>Profile → Settings →
     Emergency track</strong>. You can see, download and delete your emergency tracks from your account.</p>
-  <p>We keep an emergency track for 90 days after its last position, then delete it. If an accident investigation
-    authority (in Sweden, the Swedish Accident Investigation Authority, SHK) or a rescue or police authority asks for it
-    in that time, we may keep it for as long as they need it and give it to them; you then can't delete it yourself until
-    it is released. We give it to no one else.</p>
+  <p>We keep an emergency track for 90 days after it ends (the last of it reaches us, or the flight ends), then delete
+    it. If an accident investigation authority (in Sweden, the Swedish Accident Investigation Authority, SHK) or a rescue
+    or police authority asks for it in that time, we may keep it for as long as they need it and give it to them; you
+    then can't delete it yourself, nor by deleting your account, until it is released, and it is deleted 90 days after
+    that. We give it to no one else.</p>
+  <p>We keep at most 50 emergency tracks for each account: past that, the oldest are deleted first (not one kept for an
+    authority). A track longer than about eight hours keeps its first five minutes and its last eight hours.</p>
 
   <h2>AI suggestions</h2>
   <p>When an aircraft model we have no standard values for is looked up as an aircraft is added or edited, our server
@@ -93,7 +96,8 @@
   <p>Your account data is kept until you delete your account. You can do that yourself at any time: sign in, open
     <strong>Profile</strong>, and choose <strong>Delete account</strong>, or go straight there with
     <a href="/delete-account.html">this link</a>. It removes your account, your own aircraft,
-    saved routes and flights, emergency tracks, and signs you out everywhere, at once and for good. Data on your device goes when you
+    saved routes and flights, emergency tracks, and signs you out everywhere, at once and for good. The one exception is
+    an emergency track an authority has asked us to keep (see above): it stays until they release it. Data on your device goes when you
     clear the browser's site data or uninstall the app.</p>
 
   <h2>Your rights</h2>

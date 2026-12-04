@@ -5,10 +5,12 @@
 export const NAV_TERMS_VERSION = 2;
 
 /** Version 2: the emergency track (lib/emergencyUpload). */
-export const EMERGENCY_TRACK_TERM = 'If you open EMERGENCY during a GPS flight, the app sends us your position, altitude and speed from five minutes before, '
-  + 'and what you do on that page (an airfield or landing spot chosen, warnings, checklists), until ten minutes after you close it, '
-  + 'with the aircraft\'s registration. It is there so the flight\'s last minutes can be found after an accident: deleted after 90 days, '
-  + 'unless an accident investigation or rescue authority asks us to keep it. You can turn it off in Profile → Settings.';
+export const EMERGENCY_TRACK_TERM = 'Emergency track (on unless you turn it off in Profile → Settings): if you open EMERGENCY during a GPS flight, '
+  + 'the app sends us your position, altitude, speed, direction, climb or descent and GPS accuracy from five minutes before you opened it, '
+  + 'and what you do on that page (an airfield or landing spot chosen, warnings, checklists), until ten minutes after you close it or the flight ends, '
+  + 'with the aircraft\'s registration if you planned the flight with one. Without a connection it is kept on your device and sent later. '
+  + 'It is there so the flight\'s last minutes can be found after an accident. We delete it 90 days after the track ends, unless an accident '
+  + 'investigation, rescue or police authority asks us to keep it; such a track stays until they release it, even if you delete your account.';
 
 export const NAV_TERMS = [
   'This is a VFR navigation aid. You remain responsible for the flight: navigate by what you see, the official charts and your instruments.',

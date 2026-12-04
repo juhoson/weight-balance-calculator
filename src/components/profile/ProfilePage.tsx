@@ -167,7 +167,8 @@ const SettingsCard: React.FC = () => {
           <span><span className="font-medium">Emergency track</span>
             <span className="block text-muted-foreground">
               When you open EMERGENCY in navigation mode, your position and what you do there are sent to us, so the flight&apos;s
-              last minutes can be found after an accident. Kept 90 days.
+              last minutes can be found after an accident. Deleted 90 days after the track ends, unless an accident
+              investigation, rescue or police authority asks us to keep it.
             </span></span>
         </label>
         <label className={row}>
@@ -213,8 +214,9 @@ const DeleteAccount: React.FC<{ initiallyOpen: boolean; onDeleted: () => void }>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          Deletes your account, your own aircraft, saved routes and flights, and your club memberships, for good. You are
-          signed out on every device. Aircraft you added to a club stay with the club.
+          Deletes your account, your own aircraft, saved routes, flights and emergency tracks, and your club memberships, for
+          good. You are signed out on every device. Aircraft you added to a club stay with the club, and an emergency track
+          an authority has asked us to keep stays until they release it.
         </p>
         {!open ? (
           <Button type="button" variant="outline" className="border-red-400 text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/40"

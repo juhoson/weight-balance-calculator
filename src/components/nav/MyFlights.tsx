@@ -93,7 +93,7 @@ const MyFlightsButton: React.FC = () => {
             <div className="space-y-1 border-t border-border pt-3" data-testid="emergency-tracks">
               <p className="text-sm font-semibold">Emergency tracks</p>
               <p className="text-xs text-muted-foreground">
-                Sent while the emergency page was open. Deleted 90 days after the last position, unless an authority has asked us to keep one.
+                Sent while the emergency page was open. Deleted 90 days after the track ends, unless an authority has asked us to keep it.
               </p>
               <ul className="divide-y divide-border">
                 {emergency.map(t => {

@@ -91,7 +91,7 @@ test('the terms changed (the emergency track): a pilot who accepted the first on
   signedIn(1);
   await open();
   expect(screen.getByLabelText('I understand and accept this')).toBeInTheDocument();
-  expect(screen.getByText(/If you open EMERGENCY during a GPS flight, the app sends us your position/)).toBeInTheDocument();
+  expect(screen.getByText(/if you open EMERGENCY during a GPS flight, the app sends us your position/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Demo flight' })).toBeDisabled();
 });
 
