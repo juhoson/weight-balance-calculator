@@ -185,10 +185,11 @@ test('emergency lists the nearest airfields within glide; Direct to steers to on
   expect(screen.getByText(/^Next ESSB/)).toBeInTheDocument();
 });
 
-test('with the server\'s own base map: drawn from it, and the route\'s tiles are saved for offline', async () => {
+test('with the server\'s own base map: drawn from it, and the route\'s tiles are saved for offline (then redrawn from them)', async () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const L = require('leaflet');
-  leafletLayer.mockImplementation(() => L.layerGroup());
+  const rerenderTiles = jest.fn();
+  leafletLayer.mockImplementation(() => Object.assign(L.layerGroup(), { rerenderTiles }));
   (fetchMapStatus as jest.Mock).mockResolvedValue({
     airspace: true, minZoom: 4, maxZoom: 14, basemap: { minZoom: 0, maxZoom: 11, bounds: [4, 53.5, 32, 71.5] },
   });
@@ -210,6 +211,8 @@ test('with the server\'s own base map: drawn from it, and the route\'s tiles are
   expect(urls.some(u => u.includes('/api/map/base/11/'))).toBe(true);
   expect(urls.some(u => u.includes('/api/map/airspace/10/'))).toBe(true);
   expect(urls.some(u => u.includes('/api/map/airspace/11/'))).toBe(false); // shown enlarged from 10
+  // A tile refused while the flight started (429) would otherwise stay blank: the map is drawn again from the save.
+  expect(rerenderTiles).toHaveBeenCalled();
   delete (window as unknown as { caches?: unknown }).caches;
 });
 

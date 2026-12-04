@@ -497,6 +497,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const mapRef = React.useRef<L.Map | null>(null);
   /** Holds the map's controls, outside the element that turns in track-up. */
   const chrome = React.useRef<HTMLDivElement>(null);
+  // The map's tile layers, redrawn once the offline save is done: a tile the server refused while
+  // the flight started (too many requests) is never asked for again, so it would stay blank.
+  const tileLayers = React.useRef<{ redraw: () => void }[]>([]);
   /** The map's frame, to size the turning square. */
   const frame = React.useRef<HTMLDivElement>(null);
   const [frameSize, setFrameSize] = React.useState<{ w: number; h: number } | null>(null);
@@ -607,10 +610,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     let live = true;
     const airspace = () => {
       if (live && status?.airspace) {
-        cachedTileLayer(AIRSPACE_TILE_URL, {
+        const layer = cachedTileLayer(AIRSPACE_TILE_URL, {
           minZoom: status.minZoom, maxZoom: Math.min(status.maxZoom, AIRSPACE_MAX_ZOOM), attribution: OPENAIP_CREDIT,
           className: 'airspace-tiles',
         }).addTo(map);
+        tileLayers.current.push({ redraw: () => layer.redraw() });
       }
     };
     const osm = () => {
@@ -622,10 +626,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       import('protomaps-leaflet')
         .then(({ leafletLayer }) => {
           if (!live) return;
-          (leafletLayer({
+          const base = leafletLayer({
             url: BASEMAP_TILE_URL, maxDataZoom: maxZoom, maxZoom: 19, lang: 'en', attribution: PROTOMAPS_CREDIT,
             flavor: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
-          }) as unknown as L.Layer).addTo(map);
+          }) as unknown as L.Layer & { rerenderTiles: () => void };
+          base.addTo(map);
+          tileLayers.current.push({ redraw: () => base.rerenderTiles() });
           // Its data goes to zoom 11: closer in (at a field), OpenStreetMap's own tiles over it when online (credited above).
           L.tileLayer(OSM_URL, { minZoom: CLOSE_TILES_ZOOM, maxZoom: 19, className: 'basemap-tiles' }).addTo(map);
         }, osm)
@@ -691,7 +697,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     // The map's box changes when a page opens below it or the tablet turns: Leaflet must measure again.
     const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => map.invalidateSize());
     resized?.observe(container.current);
-    return () => { live = false; resized?.disconnect(); map.remove(); mapRef.current = null; own.current = null; };
+    return () => { live = false; resized?.disconnect(); map.remove(); mapRef.current = null; own.current = null; tileLayers.current = []; };
   }, [started, status, ownBasemap, route, flownBase, baseLabels, climbOut]);
 
   // The last leg and the way in to the runway, redrawn when the runway changes.
@@ -912,7 +918,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     if (!urls.length) return;
     const abort = new AbortController();
     setOffline({ done: 0, total: urls.length, failed: 0 });
-    keepOffline(urls, setOffline, abort.signal).then(setOffline, () => undefined);
+    keepOffline(urls, setOffline, abort.signal).then(p => {
+      setOffline(p);
+      if (!abort.signal.aborted) tileLayers.current.forEach(l => l.redraw());
+    }, () => undefined);
     return () => abort.abort();
   }, [started, trip, status, ownBasemap, route, areaCenter]);
 
