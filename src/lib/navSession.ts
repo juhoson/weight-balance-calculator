@@ -25,6 +25,8 @@ export interface NavSession {
   fuel?: import('./flightWarnings').FuelPlan | null;
   /** The reporting points near the route, once loaded. */
   nearVrps?: Array<{ name: string; lat: number; lon: number; compulsory: boolean }>;
+  /** The aircraft's registration, for the emergency track. */
+  registration?: string | null;
 }
 
 const KEY = 'nav.session.v1';

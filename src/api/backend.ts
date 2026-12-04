@@ -200,6 +200,35 @@ export function saveTrack(name: string, points: TrackPoint[], times?: BlockTimes
   return request<FlightTrack>('/api/tracks', { method: 'POST', body: JSON.stringify({ name, points, times: times ?? null }) });
 }
 
+/** One GPS fix as the emergency track keeps it (every fix, unlike a saved flight's trail). */
+export interface EmergencyPoint {
+  lat: number; lon: number; altFt: number | null; speedKt: number | null; trackDeg: number | null;
+  vsFpm: number | null; accuracyM: number | null;
+  /** ms since the epoch. */
+  at: number;
+}
+
+/** Something the pilot did or saw on the emergency page, e.g. EMERGENCY_OPENED, DIRECT_TO, WARNING. */
+export interface EmergencyEvent { at: number; kind: string; detail?: string | null }
+
+export interface EmergencyTrack {
+  id: number; registration: string | null; startedAt: string; lastPointAt: string | null; endedAt: string | null;
+  pointCount: number; deleteAfter: string; held: boolean;
+}
+
+/** Starts the flight's emergency track, or finds it again (the same flight id). */
+export function startEmergencyTrack(clientFlightId: string, registration: string | null): Promise<EmergencyTrack> {
+  return request<EmergencyTrack>('/api/emergency-tracks', { method: 'POST', body: JSON.stringify({ clientFlightId, registration }) });
+}
+
+export function sendEmergencyBatch(id: number, points: EmergencyPoint[], events: EmergencyEvent[]): Promise<{ pointCount: number }> {
+  return request<{ pointCount: number }>(`/api/emergency-tracks/${id}/batches`, { method: 'POST', body: JSON.stringify({ points, events }) });
+}
+
+export function endEmergencyTrack(id: number): Promise<EmergencyTrack> {
+  return request<EmergencyTrack>(`/api/emergency-tracks/${id}/end`, { method: 'POST' });
+}
+
 export function listTracks(): Promise<FlightTrack[]> {
   return request<FlightTrack[]>('/api/tracks');
 }
@@ -216,6 +245,24 @@ export async function downloadTrackKml(id: number): Promise<void> {
   // A download in the browser, the share sheet in the app.
   const { saveFile } = await import('../lib/share');
   await saveFile(name, await res.text(), 'application/vnd.google-earth.kml+xml');
+}
+
+export function listEmergencyTracks(): Promise<EmergencyTrack[]> {
+  return request<EmergencyTrack[]>('/api/emergency-tracks');
+}
+
+export async function deleteEmergencyTrack(id: number): Promise<void> {
+  await request<void>(`/api/emergency-tracks/${id}`, { method: 'DELETE' });
+}
+
+/** An emergency track as KML (Google Earth, its events marked) or CSV (every fix and event). */
+export async function downloadEmergencyTrack(id: number, format: 'kml' | 'csv'): Promise<void> {
+  const res = await authFetch(`${API_BASE}/api/emergency-tracks/${id}/${format}`);
+  if (res.status === 204) throw new ApiError(204, 'This track has no positions yet.', null);
+  if (!res.ok) throw new ApiError(res.status, 'Could not download the track.', null);
+  const name = /filename="?([^";]+)"?/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? `emergency-track-${id}.${format}`;
+  const { saveFile } = await import('../lib/share');
+  await saveFile(name, await res.text(), format === 'kml' ? 'application/vnd.google-earth.kml+xml' : 'text/csv');
 }
 
 /** The airports in a part of the map (at most 5° north to south) and their reporting points. Public. */

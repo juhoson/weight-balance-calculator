@@ -1430,6 +1430,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
             signedIn={userId !== null}
             landingRunway={chosenRunway}
             fuel={navFuel}
+            registration={metaNow?.kind === 'airframe' ? metaNow.registration : null}
             profile={hasRoute && trip && windPlan?.ok ? {
               legs: windPlan.legs, altitudeFt, profile: windPlan.profile, airspaces: airspaceCheck?.checks, reported: reportedClouds,
               arrivalFt: trip.arrival.elevationFt ?? null, obstacles: routeObstacles, terrainProfile: routeTerrain, heights: clearance?.heights,

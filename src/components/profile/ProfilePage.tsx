@@ -3,7 +3,7 @@ import { CheckCircle2, Loader2, Settings, Trash2, UserRound, Users } from 'lucid
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { chooseMarketing, joinClub, leaveClub } from '../../api/backend';
-import { useVoiceWarnings } from '../../lib/settings';
+import { useEmergencyTrack, useVoiceWarnings } from '../../lib/settings';
 import { useAuth } from '../../api/useAuth';
 import { session } from '../../api/session';
 import { useMyClubs } from '../../lib/useMyClubs';
@@ -143,6 +143,7 @@ const ProfilePage: React.FC<{ openDelete?: boolean; onDeleted?: () => void }> = 
 const SettingsCard: React.FC = () => {
   const { user } = useAuth();
   const [voice, setVoice] = useVoiceWarnings();
+  const [emergencyTrack, setEmergencyTrack] = useEmergencyTrack();
   const [error, setError] = React.useState<string | null>(null);
   const news = async (optIn: boolean) => {
     setError(null);
@@ -160,6 +161,14 @@ const SettingsCard: React.FC = () => {
           <input type="checkbox" className="mt-0.5 h-4 w-4" checked={voice} onChange={e => setVoice(e.target.checked)}/>
           <span><span className="font-medium">Spoken warnings</span>
             <span className="block text-muted-foreground">In navigation mode: traffic, terrain, airspace, fuel and the like. Also the VOX button there.</span></span>
+        </label>
+        <label className={row}>
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={emergencyTrack} onChange={e => setEmergencyTrack(e.target.checked)}/>
+          <span><span className="font-medium">Emergency track</span>
+            <span className="block text-muted-foreground">
+              When you open EMERGENCY in navigation mode, your position and what you do there are sent to us, so the flight&apos;s
+              last minutes can be found after an accident. Kept 90 days.
+            </span></span>
         </label>
         <label className={row}>
           <input type="checkbox" className="mt-0.5 h-4 w-4" checked={!!user?.marketingOptIn} onChange={e => news(e.target.checked)}/>

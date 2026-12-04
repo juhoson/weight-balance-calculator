@@ -3,9 +3,11 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Plane, Play, Radio, Timer, TriangleAlert, VolumeX, X } from 'lucide-react';
 import {
-  acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, BASEMAP_TILE_URL, fetchAirportsAlong, fetchAirspacesAlong, fetchMapArea,
-  fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, type Traffic, type TrackPoint,
+  acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, ApiError, BASEMAP_TILE_URL, endEmergencyTrack, fetchAirportsAlong,
+  fetchAirspacesAlong, fetchMapArea, fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, sendEmergencyBatch, startEmergencyTrack,
+  type Traffic, type TrackPoint,
 } from '../../api/backend';
+import { clearFlightId, type EmergencyApi, type EmergencyState, EmergencyUploader, flightIdFor } from '../../lib/emergencyUpload';
 import { clearTrack, loadTrack, storeTrack, thinned, trackName, trackStats } from '../../lib/flightTrack';
 import { type BlockLog, blockTimesOf, clearBlockLog, finishBlockLog, loadBlockLog, newBlockLog, nextBlockLog, storeBlockLog, utcTime } from '../../lib/blockTimes';
 import { flightKml, kmlFileName } from '../../lib/kml';
@@ -17,7 +19,7 @@ import { useAuth } from '../../api/useAuth';
 import { fixesAiracText, fixesNear, fixesOutOfDate } from '../../lib/swedenFixes';
 import { navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
-import { useVoiceWarnings } from '../../lib/settings';
+import { useEmergencyTrack, useVoiceWarnings } from '../../lib/settings';
 import { AIRSPACE_MAX_ZOOM, basemapCovers, canKeepOffline, keepOffline, offlineUrls, type OfflineProgress } from '../../lib/offlineMap';
 import type { AirportInfo, AirspaceView, RouteWeather } from '../../types/route';
 import type { RouteReportingPoint } from '../../lib/useRouteWeather';
@@ -89,6 +91,8 @@ export interface NavigationModeProps {
   landingRunway?: string | null;
   /** Fuel on board at start, its flow at the planned power, the reserve and taxi fuel: for the fuel warnings. */
   fuel?: FuelPlan | null;
+  /** The aircraft's registration, if the flight was planned with one: sent with the emergency track. */
+  registration?: string | null;
   onClose: () => void;
 }
 
@@ -325,8 +329,18 @@ function useGlideRatio(): [number, (n: number) => void] {
  * airspace the aircraft is in, the frequencies along the route and an emergency page with the
  * nearest airfields. Situational awareness only.
  */
+/** The emergency page's line about the track; null while there's nothing to say (off, or not sharing). */
+export function emergencyTrackText(s: EmergencyState, now = Date.now()): string | null {
+  if (s.status === 'sending') {
+    return s.sentAt == null ? 'Sending your track to us…' : `Your track is shared with us · ${Math.max(0, Math.round((now - s.sentAt) / 1000))} s ago`;
+  }
+  if (s.status === 'waiting') return 'Your track is kept on this device: sent as soon as there is a connection';
+  if (s.status === 'stopped') return 'Your track could not be shared';
+  return null;
+}
+
 const NavigationMode: React.FC<NavigationModeProps> = ({
-  trip, airspaces, airspacesFetchedAt = null, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, climb = null, approachKt = null, signedIn = false, resumed, profile = null, landingRunway = null, fuel = null, onClose,
+  trip, airspaces, airspacesFetchedAt = null, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, climb = null, approachKt = null, signedIn = false, resumed, profile = null, landingRunway = null, fuel = null, registration = null, onClose,
 }) => {
   const { user } = useAuth();
   const termsAccepted = !!user && ((user.navTermsVersion ?? 0) >= NAV_TERMS_VERSION || acceptedHere(user.id));
@@ -1099,6 +1113,76 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     && (fix.vsFpm ?? 0) < -100 && (fix.speedKt ?? 0) > 30
     && !airfields.some(f => distanceNm(fix.lat, fix.lon, f.lat, f.lon) <= NEAR_FIELD_NM);
   const onIce = ditching && coverHere === Cover.LAKE && iceNow;
+
+  // The emergency track (lib/emergencyUpload): on a GPS flight, while the emergency page is open (and
+  // ten minutes after), every fix and what the pilot does there go to the server. With consent (these
+  // terms from version 2) and the setting on; nothing to tap.
+  const [shareEmergency] = useEmergencyTrack();
+  const [flightId, setFlightId] = React.useState<string | null>(null);
+  const [emergencyTrack, setEmergencyTrack] = React.useState<EmergencyState | null>(null);
+  const uploader = React.useRef<EmergencyUploader | null>(null);
+  // Read when sending, so a settings change doesn't start the flight's uploader again.
+  const userRef = React.useRef(user);
+  userRef.current = user;
+  const registrationRef = React.useRef(registration);
+  registrationRef.current = registration;
+  const emergencyAllowed = !!user && shareEmergency && ((user.navTermsVersion ?? 0) >= NAV_TERMS_VERSION || acceptedHere(user.id));
+  React.useEffect(() => {
+    if (started !== 'gps' || !flightId) return undefined;
+    const api: EmergencyApi = {
+      start: async (id, reg) => {
+        try {
+          return await startEmergencyTrack(id, reg);
+        } catch (e) {
+          // Accepted on this device while offline: the account learns of it first.
+          const u = userRef.current;
+          if (e instanceof ApiError && e.status === 403 && u && acceptedHere(u.id)) {
+            await acceptNavTerms(NAV_TERMS_VERSION);
+            return startEmergencyTrack(id, reg);
+          }
+          throw e;
+        }
+      },
+      send: sendEmergencyBatch,
+      end: endEmergencyTrack,
+    };
+    const up = new EmergencyUploader({ flightId, registration: registrationRef.current?.trim() || null, api, onChange: setEmergencyTrack });
+    uploader.current = up;
+    const timer = setInterval(() => up.tick(), 1000);
+    return () => { clearInterval(timer); up.tick(); if (uploader.current === up) uploader.current = null; };
+  }, [started, flightId]);
+  React.useEffect(() => { uploader.current?.setAllowed(emergencyAllowed); }, [emergencyAllowed, started, flightId]);
+  React.useEffect(() => {
+    if (started === 'gps' && fix) {
+      uploader.current?.record({
+        lat: fix.lat, lon: fix.lon, altFt: fix.altFt, speedKt: fix.speedKt, trackDeg: fix.trackDeg, vsFpm: fix.vsFpm ?? null,
+        accuracyM: fix.accuracyM, at: fix.at,
+      });
+    }
+  }, [started, fix]);
+  const sheetWas = React.useRef(sheet);
+  React.useEffect(() => {
+    if (sheet === 'emergency' && sheetWas.current !== 'emergency') uploader.current?.open();
+    if (sheet !== 'emergency' && sheetWas.current === 'emergency') uploader.current?.close();
+    sheetWas.current = sheet;
+  }, [sheet]);
+  const directToWas = React.useRef(directTo);
+  React.useEffect(() => {
+    const up = uploader.current;
+    if (directTo) {
+      up?.event(directTo.type === 'landing_spot' ? 'LANDING_SPOT' : 'DIRECT_TO',
+        `${directTo.code} ${directTo.name} ${directTo.lat.toFixed(4)},${directTo.lon.toFixed(4)}`);
+    } else if (directToWas.current) {
+      up?.event('DIRECT_TO_CLEARED');
+    }
+    directToWas.current = directTo;
+  }, [directTo]);
+  React.useEffect(() => { if (ditching) uploader.current?.event('WARNING', onIce ? 'over ice' : 'ditching'); }, [ditching, onIce]);
+  const terrainKind = terrainNow?.kind ?? null;
+  React.useEffect(() => { if (terrainKind) uploader.current?.event('WARNING', `terrain: ${terrainKind}`); }, [terrainKind]);
+  const checklistOpened = (title: string) => (e: React.SyntheticEvent<HTMLDetailsElement>) => {
+    if (e.currentTarget.open) uploader.current?.event('CHECKLIST', title);
+  };
   // The landing spots on the map while the emergency page is open, or one is flown to: each its run, landed along the arrow.
   const spotsShown = sheet === 'emergency' || directTo?.type === 'landing_spot' ? spots : null;
   React.useEffect(() => {
@@ -1273,12 +1357,15 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     if (mode === 'gps') {
       // A flight recorded in the last half hour (the page reloaded) carries on.
       trailRef.current = loadTrack();
+      // The same flight carries on (its emergency track too); otherwise a new one.
+      setFlightId(flightIdFor(trailRef.current.length > 0));
       blockRef.current = (trailRef.current.length ? loadBlockLog() : null) ?? newBlockLog();
       setBlockLog(blockRef.current);
       // A flight with a route carries on after a reload with what it loaded; without one it loads afresh.
       if (trip) {
         saveNavSession({
           trip, airspaces, airspacesFetchedAt, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, airfields, nearVrps, climb, fuel,
+          registration,
         });
       }
       fullScreen(true);
@@ -1715,13 +1802,17 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               planned={trip ? flown : []} from={trip?.departure.code ?? nearest[0]?.airport.code ?? null} to={trip?.arrival.code ?? null}
               defaultName={trip ? trackName(trip.departure.code, trip.arrival.code, trailRef.current[0]?.at ?? Date.now())
                 : trackName(nearest[0]?.airport.code ?? 'GPS', 'free flight', trailRef.current[0]?.at ?? Date.now())}
-              onDone={() => { clearTrack(); clearBlockLog(); clearNavSession(); exit(); }} onKeepFlying={() => setSheet(null)}/>
+              onDone={() => { void uploader.current?.end(); clearFlightId(); clearTrack(); clearBlockLog(); clearNavSession(); exit(); }}
+              onKeepFlying={() => setSheet(null)}/>
           </Sheet>
         )}
         {sheet === 'emergency' && (
           <Sheet title="Emergency" tone="red" onClose={() => setSheet(null)}>
             <div className="space-y-3 text-sm">
               <p className="font-semibold">121.500 MHz · squawk 7700 · {bestGlideKt ? `best glide ${Math.round(bestGlideKt)} kt` : 'best glide speed'}</p>
+              {emergencyTrack && emergencyTrackText(emergencyTrack) && (
+                <p className="text-xs text-slate-300" data-testid="emergency-track-status">{emergencyTrackText(emergencyTrack)}</p>
+              )}
               <label className="flex items-center gap-2 text-xs text-slate-300">
                 Glide ratio
                 <input type="number" min={3} max={30} step={0.5} value={ratio} onChange={e => setRatio(Number(e.target.value))}
@@ -1800,7 +1891,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                   it knows nothing of crops, ditches, fences, power lines or how thick the ice is. Look before you commit.
                 </p>
               </div>
-              <details className="rounded-md border border-slate-600 p-2" open={ditching || spots?.[0]?.kind === 'water'}>
+              <details className="rounded-md border border-slate-600 p-2" open={ditching || spots?.[0]?.kind === 'water'} onToggle={checklistOpened('Ditching')}>
                 <summary className="cursor-pointer font-semibold">Ditching</summary>
                 <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs">
                   {DITCHING_CHECKLIST.map(c => <li key={c.item}><span className="font-semibold">{c.item}</span> {c.action}</li>)}
@@ -1825,7 +1916,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                   </ol>
                 </div>
               )}
-              <details>
+              <details onToggle={checklistOpened('Generic checklists')}>
                 <summary className="cursor-pointer font-semibold">Checklists (generic; your POH comes first)</summary>
                 {GENERIC_EMERGENCY_CHECKLIST.map(s => (
                   <div key={s.title} className="mt-2">

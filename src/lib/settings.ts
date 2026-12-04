@@ -9,6 +9,8 @@ import { useAuth } from '../api/useAuth';
 
 /** Where this device kept the voice switch before it followed the account. */
 export const VOICE_KEY = 'nav.voice';
+/** This device's copy of the emergency track switch (signed out of the account's answer, offline). */
+export const EMERGENCY_TRACK_KEY = 'nav.emergencyTrack';
 
 function readLocal(key: string, initial: boolean): boolean {
   try { const v = localStorage.getItem(key); return v == null ? initial : v === 'yes'; } catch { return initial; }
@@ -20,6 +22,7 @@ function writeLocal(key: string, on: boolean): void {
 /** Changes one setting: on this device at once, and with the account when signed in. */
 export async function changeSetting<K extends keyof UserSettings>(key: K, value: UserSettings[K]): Promise<void> {
   if (key === 'voice') writeLocal(VOICE_KEY, value as boolean);
+  if (key === 'emergencyTrack') writeLocal(EMERGENCY_TRACK_KEY, value as boolean);
   const user = session.getState().user;
   if (!user) return;
   const next = { ...(user.settings ?? {}), [key]: value };
@@ -36,6 +39,18 @@ export function useVoiceWarnings(): [boolean, (on: boolean) => void] {
   const set = React.useCallback((value: boolean) => {
     setLocal(value);
     void changeSetting('voice', value);
+  }, []);
+  return [on, set];
+}
+
+/** The emergency track (sent while the emergency page is open, lib/emergencyUpload): on unless turned off. */
+export function useEmergencyTrack(): [boolean, (on: boolean) => void] {
+  const { user } = useAuth();
+  const [local, setLocal] = React.useState(() => readLocal(EMERGENCY_TRACK_KEY, true));
+  const on = user?.settings?.emergencyTrack ?? local;
+  const set = React.useCallback((value: boolean) => {
+    setLocal(value);
+    void changeSetting('emergencyTrack', value);
   }, []);
   return [on, set];
 }

@@ -1,6 +1,9 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { acceptNavTerms, downloadTrackKml, fetchAirportsAlong, fetchAirspacesAlong, fetchMapArea, fetchMapStatus, fetchTraffic, saveTrack } from '../../api/backend';
+import {
+  acceptNavTerms, downloadTrackKml, fetchAirportsAlong, fetchAirspacesAlong, fetchMapArea, fetchMapStatus, fetchTraffic, saveTrack,
+  sendEmergencyBatch, startEmergencyTrack,
+} from '../../api/backend';
 import { useAuth } from '../../api/useAuth';
 import type { AirportInfo, AirspaceView, RouteWeather } from '../../types/route';
 
@@ -19,6 +22,10 @@ jest.mock('../../api/backend', () => ({
   saveTrack: jest.fn(),
   acceptNavTerms: jest.fn(),
   downloadTrackKml: jest.fn(),
+  startEmergencyTrack: jest.fn(),
+  sendEmergencyBatch: jest.fn(),
+  endEmergencyTrack: jest.fn(),
+  ApiError: jest.requireActual('../../api/backend').ApiError,
   AIRSPACE_TILE_URL: '/api/map/airspace/{z}/{x}/{y}.png',
   BASEMAP_TILE_URL: '/api/map/base/{z}/{x}/{y}.mvt',
 }));
@@ -33,7 +40,7 @@ jest.mock('../../lib/glide', () => ({
 // No base map tiles (fields, lakes) unless a test gives them.
 let mockCover: unknown = null;
 jest.mock('../../lib/landcover', () => ({ ...jest.requireActual('../../lib/landcover'), useCover: () => mockCover }));
-const signedIn = (navTermsVersion: number | null = 1) => (useAuth as jest.Mock).mockReturnValue({
+const signedIn = (navTermsVersion: number | null = 2) => (useAuth as jest.Mock).mockReturnValue({
   user: { id: 1, email: 'p@example.com', displayName: 'Pilot', navTermsVersion }, signOutReason: null,
 });
 // The real one is an ES module Jest can't load; a plain layer stands in.
@@ -80,6 +87,58 @@ const open = (onClose = jest.fn()) => settled(
     cruiseKt={110} cruiseAltFt={3500} onClose={onClose}/>,
 );
 
+test('the terms changed (the emergency track): a pilot who accepted the first ones is asked again', async () => {
+  signedIn(1);
+  await open();
+  expect(screen.getByLabelText('I understand and accept this')).toBeInTheDocument();
+  expect(screen.getByText(/If you open EMERGENCY during a GPS flight, the app sends us your position/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Demo flight' })).toBeDisabled();
+});
+
+test('on a GPS flight, opening EMERGENCY shares the track from minutes before, with the registration; off in Settings, nothing', async () => {
+  (startEmergencyTrack as jest.Mock).mockResolvedValue({ id: 7 });
+  (sendEmergencyBatch as jest.Mock).mockResolvedValue({ pointCount: 2 });
+  let ok: PositionCallback = () => undefined;
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: jest.fn((cb: PositionCallback) => { ok = cb; return 1; }), clearWatch: jest.fn() } });
+  const at = (s: number) => act(() => {
+    ok({ timestamp: 1_000_000 + s * 1000, coords: { latitude: 59.45 + s / 1000, longitude: 16.9, altitude: 457, speed: 40, heading: 90, accuracy: 8 } } as GeolocationPosition);
+  });
+  await settled(<NavigationMode trip={trip} airspaces={[]} reportingPoints={[]} swedenControl={[]} bestGlideKt={73}
+    cruiseKt={110} cruiseAltFt={3500} signedIn registration="SE-ABC" onClose={jest.fn()}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  at(0); at(2);
+  expect(startEmergencyTrack).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /EMERGENCY/ }));
+  await waitFor(() => expect(sendEmergencyBatch).toHaveBeenCalled());
+  expect(startEmergencyTrack).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f-]{36}$/), 'SE-ABC');
+  const [id, points, events] = (sendEmergencyBatch as jest.Mock).mock.calls[0];
+  expect(id).toBe(7);
+  expect(points.map((p: { at: number }) => p.at)).toEqual([1_000_000, 1_002_000]);
+  expect(points[0]).toMatchObject({ lat: 59.45, lon: 16.9, accuracyM: 8 });
+  expect(events.map((e: { kind: string }) => e.kind)).toEqual(['EMERGENCY_OPENED']);
+  expect(await screen.findByTestId('emergency-track-status')).toHaveTextContent(/Your track is shared with us/);
+
+  // Direct to an airfield from the page: recorded with the track.
+  fireEvent.click(within(screen.getByRole('region', { name: 'Emergency' })).getAllByRole('button', { name: 'Direct to' })[0]);
+  await waitFor(() => expect((sendEmergencyBatch as jest.Mock).mock.calls.flatMap(c => c[2]).map((e: { kind: string }) => e.kind))
+    .toEqual(expect.arrayContaining(['EMERGENCY_CLOSED', 'DIRECT_TO'])), { timeout: 8000 });
+}, 15000);
+
+test('the emergency track turned off in Settings: opening EMERGENCY sends nothing', async () => {
+  (useAuth as jest.Mock).mockReturnValue({
+    user: { id: 1, email: 'p@example.com', displayName: 'Pilot', navTermsVersion: 2, settings: { emergencyTrack: false } }, signOutReason: null,
+  });
+  let ok: PositionCallback = () => undefined;
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: jest.fn((cb: PositionCallback) => { ok = cb; return 1; }), clearWatch: jest.fn() } });
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  act(() => { ok({ timestamp: 1_000_000, coords: { latitude: 59.45, longitude: 16.9, altitude: 457, speed: 40, heading: 90, accuracy: 8 } } as GeolocationPosition); });
+  fireEvent.click(screen.getByRole('button', { name: /EMERGENCY/ }));
+  await act(() => new Promise(r => setTimeout(r, 1500)));
+  expect(startEmergencyTrack).not.toHaveBeenCalled();
+  expect(screen.queryByTestId('emergency-track-status')).toBeNull();
+});
+
 test('a VFR navigation aid: the terms are accepted once, with the account', async () => {
   signedIn(null);
   (acceptNavTerms as jest.Mock).mockResolvedValue({});
@@ -91,7 +150,7 @@ test('a VFR navigation aid: the terms are accepted once, with the account', asyn
   expect(start).toBeDisabled();
   fireEvent.click(screen.getByLabelText('I understand and accept this'));
   fireEvent.click(start);
-  expect(acceptNavTerms).toHaveBeenCalledWith(1);
+  expect(acceptNavTerms).toHaveBeenCalledWith(2);
   // First out on the runway heading to 700 ft, then on to ESSB.
   expect(await screen.findByText(/^Next RWY \d+ · 700 ft$/)).toBeInTheDocument();
   unmount();

@@ -31,6 +31,8 @@ export interface SessionUser {
 export interface UserSettings {
   /** Spoken warnings in navigation mode (on unless turned off). */
   voice?: boolean;
+  /** The emergency track (navigation terms v2; on unless turned off). */
+  emergencyTrack?: boolean;
 }
 
 export interface AuthProviders {
