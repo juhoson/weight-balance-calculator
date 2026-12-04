@@ -57,7 +57,10 @@ import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGr
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
 import { horizonRunwayOf, runwayPicture } from '../../lib/horizonRunway';
 import { flightDirector, verticalPlan } from '../../lib/flightDirector';
-import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
+import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, terrainAt, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
+import { Cover, useCover } from '../../lib/landcover';
+import { DITCHING_AGL_FT, DITCHING_CHECKLIST, ICE_NOTES, iceSeason, type LandingSpot, landingSpots, spotName } from '../../lib/landingSpots';
+import { groundPicture, obstaclesSeen, trafficSeen, waypointSeen } from '../../lib/horizonScene';
 
 export interface NavigationModeProps {
   /** The planned flight; null flies without a route (GPS only): everything around the aircraft instead. */
@@ -184,6 +187,10 @@ const ft = (n: number) => Math.round(n).toLocaleString('en');
 /** "240/18": where the wind comes from (true) and its speed. */
 const windText = (w: Wind) => `${pad3(fromOf(w))}/${Math.round(speedOf(w))} kt`;
 const nmText = (n: number) => (n < 10 ? n.toFixed(1) : String(Math.round(n)));
+/** The aircraft as the horizon's picture sees it; null without an altitude or a track. */
+const eyeOf = (f: Fix | null) => (f && f.altFt != null && f.trackDeg != null ? { lat: f.lat, lon: f.lon, altFt: f.altFt, trackDeg: f.trackDeg } : null);
+/** A landing spot's short name, as a direct-to's. */
+const SPOT_CODE = { runway: 'STRIP', field: 'FIELD', ice: 'ICE', water: 'WATER' } as const;
 
 /** Keeps the screen on while the mode is open (where the browser can). */
 function useWakeLock(active: boolean): void {
@@ -264,8 +271,8 @@ function useHudMode(): [HudMode, () => void] {
 }
 
 /** The warnings the pilot can dismiss: each stays hidden and quiet until it changes. */
-type DismissKind = 'traffic' | 'floor' | 'fuel' | 'terrain' | 'obstacle';
-const DISMISS_KINDS: DismissKind[] = ['traffic', 'floor', 'fuel', 'terrain', 'obstacle'];
+type DismissKind = 'traffic' | 'floor' | 'fuel' | 'terrain' | 'obstacle' | 'water';
+const DISMISS_KINDS: DismissKind[] = ['traffic', 'floor', 'fuel', 'terrain', 'obstacle', 'water'];
 /** A dismissed terrain warning comes back after this long if the ground is still close. */
 const TERRAIN_REARM_MS = 60_000;
 
@@ -499,6 +506,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   /** The airspace borders, drawn closer in than openAIP's picture goes. */
   const borderLayer = React.useRef(L.layerGroup());
   const obstacleLayer = React.useRef(L.layerGroup());
+  const spotLayer = React.useRef(L.layerGroup());
   const trafficLayer = React.useRef(L.layerGroup());
   /** The last leg and the way in to the runway: drawn by itself, as it changes with the runway. */
   const arrivalLayer = React.useRef(L.layerGroup());
@@ -640,6 +648,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     layoutLayer.current.addTo(map);
     map.on('zoomend', () => drawAirportLayouts(layoutLayer.current, Object.values(layoutsRef.current), map.getZoom()));
     obstacleLayer.current.addTo(map);
+    spotLayer.current.addTo(map);
     trafficLayer.current.addTo(map);
     map.attributionControl?.addAttribution(TRAFFIC_CREDIT);
     navaidLayer.current.addTo(map);
@@ -1024,6 +1033,26 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     ? nearestStill.map(n => ({ ...n, reachable: reachesField(glideIn, n.airport, n.nm, n.deg, ARRIVAL_MARGIN_FT) }))
     : nearestStill), [nearestStill, glideIn]);
   const glideNm = fix?.altFt != null && groundFt != null ? glideRangeNm(fix.altFt - groundFt, ratio) : null;
+  // What the ground is (fields, forest, water, built-up), from the base map's tiles (kept offline along
+  // the route): for the horizon's ground, the landing spots in an emergency, and the ditching checklist.
+  const coverRadiusNm = sheet === 'emergency' ? Math.max(6, Math.min(15, (glideReach?.max ?? 5) + 1)) : hudMode === 'inset' ? 10 : 2;
+  const cover = useCover(started && fix ? fix : null, coverRadiusNm);
+  // In an emergency: the best places to put down off an airfield, worked out again as the aircraft
+  // moves (every few seconds at most) or more of the map comes in.
+  const [spots, setSpots] = React.useState<LandingSpot[] | null>(null);
+  const spotsFor = React.useRef<{ at: number; lat: number; lon: number; cover: unknown } | null>(null);
+  React.useEffect(() => {
+    if (sheet !== 'emergency') { spotsFor.current = null; return undefined; }
+    if (!glideIn || !cover) return undefined;
+    const last = spotsFor.current;
+    if (last && last.cover === cover && Date.now() - last.at < 5000 && distanceNm(last.lat, last.lon, glideIn.at.lat, glideIn.at.lon) < 0.3) return undefined;
+    const t = setTimeout(() => {
+      spotsFor.current = { at: Date.now(), lat: glideIn.at.lat, lon: glideIn.at.lon, cover };
+      setSpots(landingSpots(glideIn, cover, new Date()));
+    }, 0);
+    return () => clearTimeout(t);
+  }, [sheet, glideIn, cover]);
+  const iceNow = fix ? iceSeason(fix.lat, new Date()) : false;
   // Too close to the ground away from an airfield, or rising ground ahead (with the terrain loaded).
   const terrainNow = React.useMemo(
     () => (fix ? terrainAlert(fix, fix.trackDeg, fix.altFt, fix.speedKt, fix.vsFpm ?? null, terrain, airfields) : null),
@@ -1037,6 +1066,54 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // Low is expected at an airfield: no colours there.
   const aglClass = aglFt == null || (fix && airfields.some(f => distanceNm(fix.lat, fix.lon, f.lat, f.lon) <= NEAR_FIELD_NM)) ? 'text-slate-300'
     : aglFt < LOW_AGL_FT ? 'font-bold text-red-400' : aglFt < CAUTION_AGL_FT ? 'font-bold text-amber-300' : 'text-slate-300';
+  // Low over water and coming down, away from an airfield: the ditching checklist (or, frozen in its season, the ice).
+  const coverHere = cover && fix ? cover(fix) : null;
+  // Over water the surface is flat: the nearest terrain sample will do where the finer ground isn't known.
+  const surfaceFt = fix ? terrainAt(terrain, fix) : null;
+  const aglWater = aglFt ?? (fix?.altFt != null && surfaceFt != null ? fix.altFt - surfaceFt : null);
+  const ditching = !!fix && (coverHere === Cover.LAKE || coverHere === Cover.SEA) && aglWater != null && aglWater < DITCHING_AGL_FT
+    && (fix.vsFpm ?? 0) < -100 && (fix.speedKt ?? 0) > 30
+    && !airfields.some(f => distanceNm(fix.lat, fix.lon, f.lat, f.lon) <= NEAR_FIELD_NM);
+  const onIce = ditching && coverHere === Cover.LAKE && iceNow;
+  // The landing spots on the map while the emergency page is open, or one is flown to: each its run, landed along the arrow.
+  const spotsShown = sheet === 'emergency' || directTo?.type === 'landing_spot' ? spots : null;
+  React.useEffect(() => {
+    const layer = spotLayer.current;
+    layer.clearLayers();
+    (spotsShown ?? []).forEach((sp, i) => {
+      const run: Array<[number, number]> = [[sp.start.lat, sp.start.lon], [sp.end.lat, sp.end.lon]];
+      L.polyline(run, { color: '#0f172a', weight: 9, opacity: 0.7, interactive: false }).addTo(layer);
+      L.polyline(run, { color: sp.kind === 'water' ? '#38bdf8' : sp.kind === 'ice' ? '#e0f2fe' : '#4ade80', weight: 5, interactive: false }).addTo(layer);
+      const tip = pointAhead(sp.end, sp.headingDeg + 180, 0.06);
+      [-150, 150].forEach(side => {
+        const barb = pointAhead(sp.end, sp.headingDeg + side, 0.06);
+        L.polyline([[barb.lat, barb.lon], [sp.end.lat, sp.end.lon]], { color: '#f8fafc', weight: 3, interactive: false }).addTo(layer);
+      });
+      L.marker([tip.lat, tip.lon], { icon: L.divIcon({ className: 'spot-label', html: '', iconSize: [0, 0] }), interactive: false, keyboard: false })
+        .bindTooltip(`${i + 1} ${spotName(sp.kind)}`, { permanent: true, direction: 'right', offset: [8, 0], className: 'route-map-label' })
+        .addTo(layer);
+    });
+  }, [spotsShown, mapGen]);
+  // The horizon's picture: the ground by what it is, obstacles, traffic and the next waypoint.
+  const horizonOn = hudMode === 'inset' && !!started;
+  const horizonGround = React.useMemo(() => {
+    const eye = horizonOn ? eyeOf(fix) : null;
+    return eye && cover ? groundPicture(eye, cover, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [];
+  }, [horizonOn, fix, cover, terrain, groundFt]);
+  const horizonObstacles = React.useMemo(() => {
+    const eye = horizonOn && showObstacle ? eyeOf(fix) : null;
+    return eye && obstaclesHere ? obstaclesSeen(eye, obstaclesHere.obstacles, OBSTACLE_MARGIN_FT) : [];
+  }, [horizonOn, showObstacle, fix, obstaclesHere]);
+  const horizonTraffic = React.useMemo(() => {
+    const eye = horizonOn && showTraffic ? eyeOf(fix) : null;
+    return eye ? trafficSeen(eye, traffic) : [];
+  }, [horizonOn, showTraffic, fix, traffic]);
+  const horizonWaypoint = React.useMemo(() => {
+    const eye = horizonOn ? eyeOf(fix) : null;
+    if (!eye || !target) return null;
+    const elevation = (target as { elevationFt?: number | null }).elevationFt;
+    return waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel);
+  }, [horizonOn, fix, target, targetLabel, terrain, groundFt]);
   // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
   // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
   const warningKey: Record<DismissKind, string | null> = {
@@ -1046,6 +1123,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     terrain: terrainNow ? terrainNow.kind : null,
     // By where it is: many have the same name, or none.
     obstacle: ahead ? obstacleKey(ahead) : null,
+    water: ditching ? 'water' : null,
   };
   const [dismissed, setDismissed] = React.useState<Partial<Record<DismissKind, { key: string; at: number }>>>({});
   const warningSig = DISMISS_KINDS.map(k => warningKey[k] ?? '').join('|');
@@ -1066,7 +1144,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     if (key != null) setDismissed(d => ({ ...d, [kind]: { key, at: fix?.at ?? Date.now() } }));
   };
   const showTrafficWarning = showWarning('traffic'), showFloor = showWarning('floor'), showFuel = showWarning('fuel');
-  const showTerrain = showWarning('terrain'), showObstacleWarning = showWarning('obstacle');
+  const showTerrain = showWarning('terrain'), showObstacleWarning = showWarning('obstacle'), showDitching = showWarning('water');
 
   React.useEffect(() => {
     const map = mapRef.current, o = own.current;
@@ -1135,6 +1213,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   if (conflict && showTrafficWarning) spoken.push({ key: 'traffic', message: ['traffic', clockClip(conflict.clock)] });
   if (terrainNow && showTerrain) spoken.push({ key: `terrain:${terrainNow.kind}`, message: [terrainNow.kind === 'ahead' ? 'terrain-ahead' : 'too-low'] });
   // One of unknown height is shown, not spoken: there can be one after another.
+  if (ditching && showDitching) spoken.push({ key: 'water', message: [onIce ? 'over-ice' : 'ditching'] });
   if (ahead && showObstacleWarning && !heightUnknown(ahead)) spoken.push({ key: `obstacle:${obstacleKey(ahead)}`, message: ['obstacle-ahead'] });
   if (restricted && restricted.airspace.id !== permittedId) {
     const kind: Clip = restricted.prohibited ? 'prohibited-ahead' : restricted.airspace.type === 'D' ? 'danger-ahead' : 'restricted-ahead';
@@ -1493,6 +1572,22 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <DismissButton what="terrain warning" onClick={() => dismiss('terrain')}/>
           </div>
         )}
+        {ditching && showDitching && (
+          <div role="alert" aria-label="Over water" className="order-2 bg-red-700 px-3 py-1.5 text-white">
+            <div className="flex flex-wrap items-baseline gap-x-2 font-semibold">
+              <TriangleAlert className="h-4 w-4 self-center"/>
+              <span>{onIce ? 'OVER A LAKE: FROZEN?' : 'OVER WATER: DITCHING?'}</span>
+              <span className="font-normal tabular-nums">{ft(Math.max(0, aglWater ?? 0))} ft above the surface, descending</span>
+              <button type="button" className="ml-auto rounded bg-red-900 px-2 py-0.5 text-xs font-semibold" onClick={() => setSheet('emergency')}>Checklist</button>
+              <DismissButton what="ditching warning" onClick={() => dismiss('water')}/>
+            </div>
+            <p className="text-xs">
+              {onIce ? 'Ice: land along the longest clear stretch, away from the shore, inlets and reeds. '
+                : 'Retractable gear UP · doors UNLATCHED · into wind · '}
+              Hold it off, tail low, slowest safe speed: keep it flying as long as possible.
+            </p>
+          </div>
+        )}
         {ahead && showObstacleWarning && (
           <div role="alert" aria-label="Obstacle" className={`order-2 flex flex-wrap items-baseline gap-x-2 px-3 py-1.5 font-semibold text-white ${heightUnknown(ahead) ? 'bg-amber-700' : 'bg-red-700'}`}>
             <TriangleAlert className="h-4 w-4 self-center"/>
@@ -1638,8 +1733,55 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               <p className="text-xs text-slate-400">
                 In glide: at {ratio}:1 from GPS altitude, {wind ? `in the forecast wind at this altitude (${windText(wind)})` : 'in still air (no wind forecast)'},
                 {terrain ? ' over the terrain (Copernicus elevation model)' : ' without terrain (not loaded)'}, arriving {ARRIVAL_MARGIN_FT} ft above the field.
-                The green line on the map is the reach. There is no data on fields for an off-airport landing: choose one by eye, into wind.
+                The green line on the map is the reach.
               </p>
+              <div className="rounded-md border border-slate-600 p-2" data-testid="landing-spots">
+                <p className="mb-1 font-semibold">{nearest.some(n => n.reachable) ? 'Off-airport, if it comes to that' : 'No airfield in glide: places to land'}</p>
+                {!fix || fix.altFt == null ? <p className="text-xs text-slate-300">Waiting for a position and altitude.</p>
+                  : !cover ? <p className="text-xs text-slate-300">Loading the map&apos;s fields and lakes… (needs the map saved offline, or a connection)</p>
+                    : spots == null ? <p className="text-xs text-slate-300">Looking…</p>
+                      : spots.length === 0 ? <p className="text-xs text-slate-300">No open field long enough within the glide on the map: choose one by eye, into wind.</p>
+                        : (
+                          <ul className="divide-y divide-slate-700">
+                            {spots.map((sp, i) => (
+                              <li key={`${sp.at.lat},${sp.at.lon}`} className="flex items-center gap-2 py-1.5">
+                                <div className="flex-1">
+                                  <div><strong>{i + 1}. {spotName(sp.kind)}</strong> <span className="tabular-nums text-slate-300">{nmText(sp.nm)} NM · {pad3(sp.bearingDeg)}°</span></div>
+                                  <div className="text-xs tabular-nums text-slate-300">
+                                    {sp.kind === 'water' ? 'near the shore' : `land ${pad3(sp.headingDeg)}° · ${Math.round(sp.lengthM / 10) * 10} m`}
+                                    {sp.headwindKt != null && ` · headwind ${Math.round(sp.headwindKt)} kt${sp.crosswindKt != null && sp.crosswindKt >= 3 ? `, crosswind ${Math.round(sp.crosswindKt)}` : ''}`}
+                                    {` · ${ft(sp.arrivalAglFt)} ft to spare`}
+                                  </div>
+                                </div>
+                                <button type="button" className="rounded-md bg-red-700 px-3 py-1.5 font-semibold hover:bg-red-600"
+                                  onClick={() => {
+                                    setDirectTo({
+                                      code: SPOT_CODE[sp.kind], name: spotName(sp.kind), type: 'landing_spot', lat: sp.at.lat, lon: sp.at.lon,
+                                      elevationFt: terrainAt(terrain, sp.at), country: '', municipality: '', runways: [],
+                                    });
+                                    setFollow(true);
+                                    setSheet(null);
+                                  }}>
+                                  Direct to
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                {spots?.some(sp => sp.kind === 'ice') && (
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-slate-200">{ICE_NOTES.map(n => <li key={n}>{n}</li>)}</ul>
+                )}
+                <p className="mt-1 text-[11px] text-slate-400">
+                  From OpenStreetMap&apos;s land use on the base map{iceNow ? ', frozen lakes as the season makes likely' : ''}, landed into the wind:
+                  it knows nothing of crops, ditches, fences, power lines or how thick the ice is. Look before you commit.
+                </p>
+              </div>
+              <details className="rounded-md border border-slate-600 p-2" open={ditching || spots?.[0]?.kind === 'water'}>
+                <summary className="cursor-pointer font-semibold">Ditching</summary>
+                <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-xs">
+                  {DITCHING_CHECKLIST.map(c => <li key={c.item}><span className="font-semibold">{c.item}</span> {c.action}</li>)}
+                </ol>
+              </details>
               {nearest[0] && fix && (
                 <div className="rounded-md border border-red-700 p-2">
                   <p className="mb-1 font-semibold">MAYDAY</p>
@@ -1730,7 +1872,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           const attitude = (scale: number) => (
             <Attitude speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
               bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}
-              runway={runwayAhead} fd={showFd && vertical && !directTo ? flightDirector(flown, vertical, fix) : null}/>
+              runway={runwayAhead} fd={showFd && vertical && !directTo ? flightDirector(flown, vertical, fix) : null}
+              ground={horizonGround} obstacles={horizonObstacles} traffic={horizonTraffic} waypoint={horizonWaypoint}/>
           );
           return horizonMain ? (
             <>

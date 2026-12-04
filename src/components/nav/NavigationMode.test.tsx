@@ -25,7 +25,14 @@ jest.mock('../../api/backend', () => ({
 jest.mock('../../api/useAuth', () => ({ useAuth: jest.fn() }));
 // No forecast wind or terrain here (the glide in still air over the fields' elevation), unless a test gives them.
 jest.mock('../../lib/openMeteo', () => ({ ...jest.requireActual('../../lib/openMeteo'), forecastAt: () => Promise.resolve(null) }));
-jest.mock('../../lib/glide', () => ({ ...jest.requireActual('../../lib/glide'), fetchTerrain: () => new Promise(() => undefined) }));
+let mockTerrain: null | ((grid: { rows: number; cols: number }) => Promise<unknown>) = null;
+jest.mock('../../lib/glide', () => ({
+  ...jest.requireActual('../../lib/glide'),
+  fetchTerrain: (grid: { rows: number; cols: number }) => (mockTerrain ? mockTerrain(grid) : new Promise(() => undefined)),
+}));
+// No base map tiles (fields, lakes) unless a test gives them.
+let mockCover: unknown = null;
+jest.mock('../../lib/landcover', () => ({ ...jest.requireActual('../../lib/landcover'), useCover: () => mockCover }));
 const signedIn = (navTermsVersion: number | null = 1) => (useAuth as jest.Mock).mockReturnValue({
   user: { id: 1, email: 'p@example.com', displayName: 'Pilot', navTermsVersion }, signOutReason: null,
 });
@@ -50,6 +57,8 @@ const ctr: AirspaceView = {
 };
 
 beforeEach(() => {
+  mockTerrain = null;
+  mockCover = null;
   localStorage.clear();
   signedIn();
   (fetchMapStatus as jest.Mock).mockResolvedValue({ airspace: false, minZoom: 4, maxZoom: 14 });
@@ -608,4 +617,39 @@ test('over the full horizon the options start hidden each time, and the map keep
   swap();
   expect(screen.queryByRole('button', { name: 'VRP' })).toBeNull();
   expect(localStorage.getItem('nav.menuOpen')).toBeNull();
+});
+
+test('low over a lake and coming down: the ditching warning; the emergency page has a field to land in, into wind', async () => {
+  // Flat ground at sea level; a lake west of 16.93E, fields east of it.
+  let terrainAsked = false;
+  mockTerrain = async grid => { terrainAsked = true; return { ...grid, ft: new Array(grid.rows * grid.cols).fill(0) }; };
+  const { Cover } = jest.requireActual('../../lib/landcover') as typeof import('../../lib/landcover');
+  mockCover = (p: { lon: number }) => (p.lon > 16.93 ? Cover.FIELD : Cover.LAKE);
+  let ok: PositionCallback = () => undefined;
+  const watchPosition = jest.fn((cb: PositionCallback) => { ok = cb; return 1; });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch: jest.fn() } });
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  const at = (s: number, altM: number) => act(() => {
+    ok({ timestamp: 1_000_000 + s * 1000, coords: { latitude: 59.45, longitude: 16.9, altitude: altM, speed: 40, heading: 90, accuracy: 8 } } as GeolocationPosition);
+  });
+  // 1,500 ft and level: nothing.
+  at(0, 457); at(2, 457);
+  await waitFor(() => expect(terrainAsked).toBe(true));
+  expect(screen.queryByRole('alert', { name: 'Over water' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /EMERGENCY/ }));
+  const spots = await screen.findByTestId('landing-spots');
+  await waitFor(() => expect(within(spots).getByText(/^1\. Field$/)).toBeInTheDocument());
+  expect(within(spots).getAllByText(/land \d{3}° · \d+ m/).length).toBeGreaterThan(0);
+  fireEvent.click(within(spots).getAllByRole('button', { name: 'Direct to' })[0]);
+  expect(screen.getByText(/^Direct to FIELD$/)).toBeInTheDocument();
+  // Down to 250 ft over the lake, descending: ditching.
+  at(4, 120); at(6, 76);
+  const alert = await screen.findByRole('alert', { name: 'Over water' });
+  expect(alert).toHaveTextContent('OVER WATER: DITCHING?');
+  expect(alert).toHaveTextContent('Retractable gear UP');
+  fireEvent.click(within(alert).getByRole('button', { name: 'Checklist' }));
+  const sheet = screen.getByRole('region', { name: 'Emergency' });
+  expect(within(sheet).getByText('Ditching')).toBeInTheDocument();
+  expect(within(sheet).getByText(/keep it flying as long as possible/)).toBeVisible();
 });

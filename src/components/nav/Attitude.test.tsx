@@ -46,3 +46,20 @@ it('the flight director: bars banked and moved to what to fly, the route ahead, 
   expect(screen.getByTestId('fd-route').querySelectorAll('polyline')).toHaveLength(2);
   expect(screen.getByTestId('fd-label')).toHaveTextContent('FD · 2,500 ft · 0.4 NM R');
 });
+
+it('the ground by what it is, obstacles, traffic and the next waypoint, with an arrow to it along the top', () => {
+  render(
+    <Attitude speedKt={100} altFt={2000} vsFpm={0} trackDeg={0} bankDeg={10} turnDps={0} pathDeg={0} scale={1}
+      ground={[{ cover: 3, points: [[-10, -2], [10, -2], [10, -1], [-10, -1]], opacity: 0.8 }]}
+      obstacles={[{ base: [5, -3], top: [5, -1], warn: true, label: '1900' }]}
+      traffic={[{ at: [-8, 1], level: 'conflict', label: '+05', above: true }]}
+      waypoint={{ name: 'ESOW', nm: 12.4, relDeg: 30, at: [30, -1] }}/>,
+  );
+  expect(screen.getByTestId('horizon-ground').style.transform).toContain('rotate(-10deg)');
+  expect(screen.getByTestId('horizon-ground').querySelector('polygon')!.getAttribute('fill')).toBe('#8fae4b');
+  expect(screen.getByTestId('horizon-obstacle').textContent).toBe('1900');
+  expect(screen.getByTestId('horizon-traffic').textContent).toBe('+05');
+  expect(screen.getByTestId('horizon-waypoint').textContent).toBe('ESOW');
+  expect(screen.getByTestId('waypoint-pointer').textContent).toBe('ESOW · 12 NM');
+  expect(screen.getByTestId('waypoint-pointer').querySelector('svg')!.style.transform).toBe('rotate(30deg)');
+});

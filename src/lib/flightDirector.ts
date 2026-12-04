@@ -2,7 +2,8 @@
  * The flight director on the artificial horizon: command bars for the bank and the flight path angle
  * that fly the planned route (laterally) and the planned vertical path (the climb at the aircraft's
  * rate to the cruise altitude, the cruise, a 500 ft/min descent to circuit height and a 3.5°
- * approach - as the demo flight flies it), and the route ahead drawn in perspective at that path.
+ * approach - as the demo flight flies it), and the route ahead drawn in perspective at that path
+ * on the climb and the descent.
  * From the GPS only: guidance for orientation, not to fly by.
  */
 import { activeLeg, DEMO_APPROACH_DEG, DEMO_CIRCUIT_FT, DEMO_VS_FPM, positionAlong, routeLengthNm } from './navigation';
@@ -68,7 +69,10 @@ export interface FlightDirector {
   /** Off the route, NM (right of it positive), and the planned altitude here, ft. */
   xtkNm: number;
   targetFt: number;
-  /** The route ahead as seen, at the planned altitudes: pieces (broken where it leaves the picture). */
+  /**
+   * The route ahead as seen, at the planned altitudes, where they climb or descend (not along the
+   * cruise): pieces, broken where it leaves the picture.
+   */
   line: Deg[][];
 }
 
@@ -95,7 +99,9 @@ export function flightDirector(path: At[], v: VerticalPlan,
   const line: Deg[][] = [[]];
   for (let s = LINE_STEP_NM; s <= LINE_AHEAD_NM && leg.alongNm + s <= v.totalNm; s += LINE_STEP_NM) {
     const p = positionAlong(path, leg.alongNm + s);
-    const seen = seenFrom(eye, p, plannedAltFt(v, leg.alongNm + s));
+    const ft = plannedAltFt(v, leg.alongNm + s);
+    // Only the climb out and the way down to the field: en route, at the cruise, there is no line.
+    const seen = ft < v.cruiseFt - 1 ? seenFrom(eye, p, ft) : null;
     if (seen) line[line.length - 1].push(seen);
     else if (line[line.length - 1].length) line.push([]);
   }

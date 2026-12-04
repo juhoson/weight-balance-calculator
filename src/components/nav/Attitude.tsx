@@ -2,6 +2,7 @@ import React from 'react';
 import Hud, { HUD_SIZE, PITCH_MAX_PX, PITCH_PX_PER_DEG } from './Hud';
 import type { Deg, RunwayPicture } from '../../lib/horizonRunway';
 import type { FlightDirector } from '../../lib/flightDirector';
+import { COVER_COLOUR, type GroundPatch, type ObstacleSeen, type TrafficSeen, type WaypointSeen } from '../../lib/horizonScene';
 
 interface AttitudeProps {
   speedKt: number | null;
@@ -17,7 +18,78 @@ interface AttitudeProps {
   runway?: RunwayPicture | null;
   /** The flight director, when on: the bars to fly and the route ahead. */
   fd?: FlightDirector | null;
+  /** The ground ahead by what it is (fields, forest, water, built-up), where the map knows. */
+  ground?: GroundPatch[];
+  /** Obstacles, other traffic and the next waypoint, as seen. */
+  obstacles?: ObstacleSeen[];
+  traffic?: TrafficSeen[];
+  waypoint?: WaypointSeen | null;
 }
+
+const pointsOf = (list: Deg[], k: number) => list.map(([x, y]) => `${(x * k).toFixed(1)},${(-y * k).toFixed(1)}`).join(' ');
+
+/** Ground, obstacles, traffic and the waypoint on the horizon's transform: they tilt and move with it. */
+const Scene: React.FC<{
+  k: number; scale: number; ground: GroundPatch[]; obstacles: ObstacleSeen[]; traffic: TrafficSeen[]; waypoint: WaypointSeen | null; layer: 'ground' | 'above';
+}> = ({ k, scale, ground, obstacles, traffic, waypoint, layer }) => {
+  const xy = ([x, y]: Deg) => [x * k, -y * k];
+  // Smaller symbols in the inset, and no words: they would cover each other and the HUD.
+  const z = Math.max(0.6, Math.min(1, scale)), words = scale >= 0.7;
+  if (layer === 'ground') {
+    return (
+      <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
+        {ground.map((g, i) => (
+          <polygon key={i} points={pointsOf(g.points, k)} fill={COVER_COLOUR[g.cover]} opacity={g.opacity}
+            stroke={COVER_COLOUR[g.cover]} strokeWidth={0.6} strokeLinejoin="round"/>
+        ))}
+      </svg>
+    );
+  }
+  const wp = waypoint?.at ? xy(waypoint.at) : null;
+  return (
+    <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }} fontFamily="system-ui, sans-serif">
+      {obstacles.map((o, i) => {
+        const [bx, by] = xy(o.base), [tx, ty] = xy(o.top);
+        const colour = o.warn ? '#ef4444' : '#fbbf24';
+        return (
+          <g key={`o${i}`} data-testid="horizon-obstacle">
+            <line x1={bx} y1={by} x2={tx} y2={ty} stroke="#0f172a" strokeWidth={3.5}/>
+            <line x1={bx} y1={by} x2={tx} y2={ty} stroke={colour} strokeWidth={1.8}/>
+            <path d={`M ${tx - 4 * z} ${ty + 5 * z} L ${tx} ${ty - 2 * z} L ${tx + 4 * z} ${ty + 5 * z}`} fill="none" stroke={colour} strokeWidth={1.8} strokeLinejoin="round"/>
+            {words && o.label && (
+              <text x={tx} y={ty - 5} fontSize={9} textAnchor="middle" fill={colour} fontWeight={700}
+                stroke="#0f172a" strokeWidth={2.5} paintOrder="stroke">{o.label}</text>
+            )}
+          </g>
+        );
+      })}
+      {wp && waypoint && (
+        <g data-testid="horizon-waypoint">
+          <path d={`M ${wp[0]} ${wp[1]} L ${wp[0] - 6 * z} ${wp[1] - 12 * z} L ${wp[0] + 6 * z} ${wp[1] - 12 * z} Z`} fill="#22d3ee" stroke="#0f172a" strokeWidth={1.2}/>
+          {words && <text x={wp[0]} y={wp[1] - 16} fontSize={10} textAnchor="middle" fill="#a5f3fc" fontWeight={700}
+            stroke="#0f172a" strokeWidth={3} paintOrder="stroke">{waypoint.name}</text>}
+        </g>
+      )}
+      {traffic.map((t, i) => {
+        const [x, y] = xy(t.at);
+        const colour = t.level === 'conflict' ? '#f59e0b' : '#f8fafc';
+        const r = 7 * z;
+        return (
+          <g key={`t${i}`} data-testid="horizon-traffic">
+            {t.level === 'conflict'
+              ? <circle cx={x} cy={y} r={r * 0.85} fill={colour} stroke="#0f172a" strokeWidth={1.2}/>
+              : <path d={`M ${x} ${y - r} L ${x + r} ${y} L ${x} ${y + r} L ${x - r} ${y} Z`}
+                fill={t.level === 'near' ? colour : 'none'} stroke={t.level === 'near' ? '#0f172a' : colour} strokeWidth={t.level === 'near' ? 1.2 : 1.8}/>}
+            {words && t.label && (
+              <text x={x} y={t.above ? y - 10 : y + 18} fontSize={9.5} textAnchor="middle" fill={colour} fontWeight={700}
+                stroke="#0f172a" strokeWidth={2.5} paintOrder="stroke">{t.label}</text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
 
 /** The runway in degrees off the track and above the horizontal, drawn at the horizon's scale. */
 const RunwayDrawing: React.FC<{ pic: RunwayPicture; pxPerDeg: number }> = ({ pic, pxPerDeg }) => {
@@ -66,7 +138,10 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
  * and moving with the flight path. Both come from the GPS (the turn and the climb), not a gyro,
  * which it says in the corner.
  */
-const Attitude: React.FC<AttitudeProps> = ({ speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null }) => {
+const Attitude: React.FC<AttitudeProps> = ({
+  speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null,
+  ground = [], obstacles = [], traffic = [], waypoint = null,
+}) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
   const tilt = `rotate(${-bankDeg}deg) translateY(${pitchPx}px)`;
@@ -80,6 +155,12 @@ const Attitude: React.FC<AttitudeProps> = ({ speedKt, altFt, vsFpm, trackDeg, ba
             background: 'linear-gradient(to bottom, #1d4ed8 0%, #3b82f6 49.8%, #f8fafc 49.8%, #f8fafc 50.1%, #8a5a2b 50.1%, #4a2c12 100%)',
           }}/>
       </div>
+      {ground.length > 0 && (
+        <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-ground"
+          style={{ transform: tilt, transition: 'transform 0.3s linear' }}>
+          <Scene k={k} scale={scale} ground={ground} obstacles={[]} traffic={[]} waypoint={null} layer="ground"/>
+        </div>
+      )}
       {runway && (
         // On the horizon's own transform, so it tilts and moves with the sky and ground.
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-runway"
@@ -102,6 +183,23 @@ const Attitude: React.FC<AttitudeProps> = ({ speedKt, altFt, vsFpm, trackDeg, ba
               );
             })}
           </svg>
+        </div>
+      )}
+      {(obstacles.length > 0 || traffic.length > 0 || waypoint?.at) && (
+        <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-scene"
+          style={{ transform: tilt, transition: 'transform 0.3s linear' }}>
+          <Scene k={k} scale={scale} ground={[]} obstacles={obstacles} traffic={traffic} waypoint={waypoint} layer="above"/>
+        </div>
+      )}
+      {waypoint && (
+        // Which way the next waypoint is, from the track: an arrow along the top, with its name and distance.
+        <div className="pointer-events-none absolute left-1/2 top-1 flex -translate-x-1/2 items-center gap-1 rounded bg-slate-950/55 px-1.5 py-0.5 text-cyan-200"
+          style={{ fontSize: scale < 0.7 ? 9 : 11 }} data-testid="waypoint-pointer">
+          <svg width={scale < 0.7 ? 12 : 16} height={scale < 0.7 ? 12 : 16} viewBox="-8 -8 16 16" aria-hidden="true"
+            style={{ transform: `rotate(${waypoint.relDeg.toFixed(0)}deg)`, transition: 'transform 0.3s linear' }}>
+            <path d="M 0 -7 L 5 4 L 0 1.5 L -5 4 Z" fill="#22d3ee" stroke="#0f172a" strokeWidth={1}/>
+          </svg>
+          <span className="font-semibold tabular-nums">{waypoint.name} · {waypoint.nm < 10 ? waypoint.nm.toFixed(1) : Math.round(waypoint.nm)} NM</span>
         </div>
       )}
       <Hud speedKt={speedKt} altFt={altFt} vsFpm={vsFpm} trackDeg={trackDeg} bankDeg={bankDeg} turnDps={turnDps} pathDeg={pathDeg} centred scale={scale}/>

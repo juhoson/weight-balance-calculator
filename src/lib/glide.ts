@@ -126,7 +126,7 @@ export interface GlideInput {
 }
 
 /** Height lost per NM over the ground along a direction, ft; Infinity when no headway. */
-function lossPerNm(g: GlideInput, deg: number): number {
+export function lossPerNm(g: GlideInput, deg: number): number {
   const gs = groundSpeedKt(g.tasKt, g.wind, deg);
   return gs <= 1 ? Infinity : (FT_PER_NM / g.ratio) * (g.tasKt / gs);
 }

@@ -42,5 +42,7 @@
   "digit-7": "seven.",
   "digit-8": "eight.",
   "digit-9": "niner.",
-  "close-flight-plan": "Close your flight plan."
+  "close-flight-plan": "Close your flight plan.",
+  "ditching": "Over water. Ditching checklist.",
+  "over-ice": "Over a lake. Check the ice."
 }
