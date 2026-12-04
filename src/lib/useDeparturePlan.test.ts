@@ -31,3 +31,16 @@ it('without a route, nothing', () => {
   const { result } = renderHook(() => useDeparturePlan(null));
   expect(result.current).toEqual({ takeoff: null, start: null, climbOut: null, layout: null });
 });
+
+it('the same climb-out while the climb is the same, though its object is new on each render (else navigation mode rebuilds its map)', async () => {
+  (loadAirportLayout as jest.Mock).mockResolvedValue(null);
+  const t = trip({ lat: 59.5, lon: 16.6 });
+  const { result, rerender } = renderHook(({ fpm }) => useDeparturePlan(t, { fpm, kt: 79 }), { initialProps: { fpm: 700 } });
+  await waitFor(() => expect(loadAirportLayout).toHaveBeenCalledWith('ESSA'));
+  const first = result.current.climbOut;
+  expect(first).not.toBeNull();
+  rerender({ fpm: 700 });
+  expect(result.current.climbOut).toBe(first);
+  rerender({ fpm: 500 });
+  expect(result.current.climbOut).not.toBe(first);
+});

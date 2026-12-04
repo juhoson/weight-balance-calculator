@@ -37,7 +37,12 @@ export function useDeparturePlan(trip: RouteWeather | null, climb?: { fpm: numbe
   const takeoff = React.useMemo(() => (trip && next ? takeoffRunway(trip.departure, metar, next) : null), [trip, metar, next]);
   const start = React.useMemo(() => (trip && takeoff ? thresholdOf(trip.departure, takeoff, fieldLayout) : null),
     [trip, takeoff, fieldLayout]);
-  const climbOut = React.useMemo(() => (trip && next ? departureClimb(trip.departure, metar, next, climb, undefined, start) : null),
-    [trip, metar, next, climb, start]);
+  // By its numbers, not the object: the caller makes a new one on each render, and a new climb-out
+  // rebuilds navigation mode's map (back to the whole route, its tiles loaded again).
+  const climbFpm = climb?.fpm, climbKt = climb?.kt;
+  const climbOut = React.useMemo(() => (trip && next
+    ? departureClimb(trip.departure, metar, next, climbFpm != null && climbKt != null ? { fpm: climbFpm, kt: climbKt } : null, undefined, start)
+    : null),
+  [trip, metar, next, climbFpm, climbKt, start]);
   return { takeoff, start, climbOut, layout: fieldLayout };
 }
