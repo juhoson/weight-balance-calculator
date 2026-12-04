@@ -122,10 +122,49 @@ export function segmentsOf(route: RoutePosition[]): PlannedSegment[] {
 // --- Fetching ---
 
 const cache = new Map<string, { at: number; forecast: Forecast }>();
+/** The same request asked again while it's on its way: one fetch for both. */
+const inflight = new Map<string, Promise<Forecast[]>>();
+/**
+ * After a failed request none is sent until then: Open-Meteo limits each address, and navigation mode
+ * asks on every GPS fix until it has a forecast, so without a pause a refusal meant dozens a minute.
+ * Longer after each failure in a row; after a refusal (429) at least a minute, or as long as it says.
+ */
+let pausedUntil = 0;
+let failuresInARow = 0;
+const PAUSE_MS = 15_000;
+const LIMITED_PAUSE_MS = 60_000;
+const MAX_PAUSE_MS = 10 * 60_000;
+
+function pauseAfterFailure(now: number, response: Response | null): void {
+  failuresInARow++;
+  const base = response?.status === 429 ? LIMITED_PAUSE_MS : PAUSE_MS;
+  const backoff = Math.min(MAX_PAUSE_MS, base * 2 ** (failuresInARow - 1));
+  const retryAfterS = Number(response?.headers?.get('Retry-After'));
+  pausedUntil = now + Math.min(MAX_PAUSE_MS, Math.max(backoff, retryAfterS > 0 ? retryAfterS * 1000 : 0));
+}
+
+async function fetchForecasts(url: string, now: number): Promise<Forecast[]> {
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch (e) {
+    pauseAfterFailure(now, null);
+    throw e;
+  }
+  if (!response.ok) {
+    pauseAfterFailure(now, response);
+    throw new Error(`Open-Meteo answered ${response.status}`);
+  }
+  failuresInARow = 0;
+  return parseForecasts(await response.json());
+}
 
 /** For tests. */
 export function clearForecastCache(): void {
   cache.clear();
+  inflight.clear();
+  pausedUntil = 0;
+  failuresInARow = 0;
 }
 
 export function forecastUrl(points: Array<{ lat: number; lon: number }>, hours: number): string {
@@ -176,9 +215,14 @@ async function forecastsFor(keys: string[], now: number): Promise<Map<string, Fo
   }
   if (missing.length > 0) {
     const points = missing.map(k => { const [a, b] = k.split(',').map(Number); return { lat: a / 10, lon: b / 10 }; });
-    const response = await fetch(forecastUrl(points, MAX_LEAD_HOURS + HOURS + 1));
-    if (!response.ok) throw new Error(`Open-Meteo answered ${response.status}`);
-    const fetched = parseForecasts(await response.json());
+    if (now < pausedUntil) throw new Error('Open-Meteo paused after a failed request');
+    const url = forecastUrl(points, MAX_LEAD_HOURS + HOURS + 1);
+    let request = inflight.get(url);
+    if (!request) {
+      request = fetchForecasts(url, now).finally(() => inflight.delete(url));
+      inflight.set(url, request);
+    }
+    const fetched = await request;
     missing.forEach((key, i) => {
       if (!fetched[i]) return;
       cache.set(key, { at: now, forecast: fetched[i] });

@@ -1,5 +1,5 @@
 import {
-  clearForecastCache, cloudBaseM, type Forecast, forecastAlongRoute, forecastUrl, freezingLevelM, fromOf, HOURS,
+  clearForecastCache, cloudBaseM, type Forecast, forecastAlongRoute, forecastAt, forecastUrl, freezingLevelM, fromOf, HOURS,
   LEVELS_HPA, parseForecasts, type Sample, segmentsOf, speedOf, windAtAltitude,
 } from './openMeteo';
 
@@ -115,4 +115,51 @@ it('says so when Open-Meteo cannot be reached, and refuses more than two days ah
   const f = await forecastAlongRoute([ESSX, ESGG], 3000, null, NOW);
   expect(f).toEqual({ available: false, altitudeFt: 3000, times: [], segments: [] });
   await expect(forecastAlongRoute([ESSX, ESGG], 3000, new Date('2026-11-26T08:00:00Z'), NOW)).rejects.toThrow(/two days/);
+});
+
+describe('after a failed request', () => {
+  const here = { lat: 59.6, lon: 16.5 };
+  const t = NOW.getTime();
+  const refused = (retryAfter?: string) => ({ ok: false, status: 429, headers: { get: (h: string) => (h === 'Retry-After' ? retryAfter ?? null : null) } });
+
+  it('asks Open-Meteo again only after a pause, longer each time it refuses', async () => {
+    fetchMock.mockResolvedValue(refused());
+    expect(await forecastAt(here, t)).toBeNull();
+    // Navigation mode asks on every GPS fix: none of these reach Open-Meteo.
+    for (let s = 1; s < 60; s++) expect(await forecastAt(here, t + s * 1000)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await forecastAt(here, t + 60_000)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Refused again: two minutes this time.
+    expect(await forecastAt(here, t + 60_000 + 119_000)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fetchMock.mockImplementation(async () => ({ ok: true, json: async () => answer(1) }));
+    expect(await forecastAt(here, t + 60_000 + 120_000)).not.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('waits as long as Open-Meteo says (Retry-After)', async () => {
+    fetchMock.mockResolvedValue(refused('300'));
+    await forecastAt(here, t);
+    await forecastAt(here, t + 299_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await forecastAt(here, t + 300_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses briefly without a connection, and starts afresh once one succeeds', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await forecastAt(here, t)).toBeNull();
+    expect(await forecastAt(here, t + 14_000)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await forecastAt(here, t + 15_000)).not.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+it('asks once for the same point asked twice at the same time', async () => {
+  const [a, b] = await Promise.all([forecastAt({ lat: 59.6, lon: 16.5 }, NOW.getTime()), forecastAt({ lat: 59.6, lon: 16.5 }, NOW.getTime())]);
+  expect(a).not.toBeNull();
+  expect(b).toEqual(a);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
 });
