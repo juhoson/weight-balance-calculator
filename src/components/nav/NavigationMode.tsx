@@ -250,24 +250,34 @@ interface GoAroundCircuit {
 /** The border round the small map (px). */
 const INSET_BORDER = 2;
 
-type HudMode = 'off' | 'map' | 'inset';
+type MainView = 'map' | 'horizon';
+const MAIN_VIEW_KEY = 'nav.mainView';
+const INSET_KEY = 'nav.inset';
+const MAP_HUD_KEY = 'nav.mapHud';
+/** The HUD's old modes (off → on the map → horizon inset), read once for the new switches. */
 const HUD_MODE_KEY = 'nav.hudMode';
 
-/** The HUD's mode, remembered: off → on the map → horizon inset → off. (The old on/off switch counts as on the map.) */
-function useHudMode(): [HudMode, () => void] {
-  const [mode, setMode] = React.useState<HudMode>(() => {
-    try {
-      const v = localStorage.getItem(HUD_MODE_KEY);
-      if (v === 'off' || v === 'map' || v === 'inset') return v;
-      return localStorage.getItem(SHOW_HUD_KEY) === 'yes' ? 'map' : 'off';
-    } catch { return 'off'; }
-  });
-  const cycle = () => setMode(m => {
-    const next: HudMode = m === 'off' ? 'map' : m === 'map' ? 'inset' : 'off';
-    try { localStorage.setItem(HUD_MODE_KEY, next); } catch { /* private mode */ }
-    return next;
-  });
-  return [mode, cycle];
+function stored(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function store(key: string, v: string) {
+  try { localStorage.setItem(key, v); } catch { /* private mode */ }
+}
+
+/**
+ * The main view (the map or the artificial horizon), whether the other one shows in a small window,
+ * and the HUD's tapes on the map: each remembered. Before there were these, the HUD cycled off → on
+ * the map → horizon inset (and before that it was on or off): those carry over.
+ */
+function useViews() {
+  const old = stored(HUD_MODE_KEY) ?? (stored(SHOW_HUD_KEY) === 'yes' ? 'map' : 'off');
+  const [main, setMainState] = React.useState<MainView>(() => (stored(MAIN_VIEW_KEY) === 'horizon' ? 'horizon' : 'map'));
+  const [inset, setInset] = React.useState(() => { const v = stored(INSET_KEY); return v == null ? old === 'inset' : v === 'yes'; });
+  const [mapHud, setMapHud] = React.useState(() => { const v = stored(MAP_HUD_KEY); return v == null ? old === 'map' : v === 'yes'; });
+  const setMain = (v: MainView) => { store(MAIN_VIEW_KEY, v); setMainState(v); };
+  const toggleInset = () => setInset(v => { store(INSET_KEY, v ? 'no' : 'yes'); return !v; });
+  const toggleMapHud = () => setMapHud(v => { store(MAP_HUD_KEY, v ? 'no' : 'yes'); return !v; });
+  return { main, setMain, inset, toggleInset, mapHud, toggleMapHud };
 }
 
 /** The warnings the pilot can dismiss: each stays hidden and quiet until it changes. */
@@ -775,10 +785,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }, [routeObstacles, showObstacle, obstacleData]);
   // Other traffic (ADS-B, online only), asked every few seconds around the aircraft.
   const [showTraffic, toggleTraffic] = useShown(SHOW_TRAFFIC_KEY, true);
-  // The HUD: off, on the map round the aircraft, or as a horizon inset (which can swap with the map).
-  const [hudMode, cycleHud] = useHudMode();
-  const [swapped, setSwapped] = React.useState(false);
-  const horizonMain = hudMode === 'inset' && swapped;
+  // The main view, the map or the horizon (once flying), and the other one in a small window if wanted;
+  // with the map the main view, the HUD's tapes can be on it too.
+  const { main: mainView, setMain: setMainView, inset: showInset, toggleInset, mapHud, toggleMapHud } = useViews();
+  const horizonMain = mainView === 'horizon' && !!started;
+  /** The horizon is seen: the main view, or in the window over the map. */
+  const horizonOn = !!started && (horizonMain || showInset);
   // What the map shows, in a menu: closed on a phone unless the pilot opened it, so it doesn't cover
   // the altitude. Over the full horizon it starts closed each time, on every screen.
   const [mapMenuOpen, toggleMapMenu] = useShown(MENU_OPEN_KEY,
@@ -1035,7 +1047,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const glideNm = fix?.altFt != null && groundFt != null ? glideRangeNm(fix.altFt - groundFt, ratio) : null;
   // What the ground is (fields, forest, water, built-up), from the base map's tiles (kept offline along
   // the route): for the horizon's ground, the landing spots in an emergency, and the ditching checklist.
-  const coverRadiusNm = sheet === 'emergency' ? Math.max(6, Math.min(15, (glideReach?.max ?? 5) + 1)) : hudMode === 'inset' ? 10 : 2;
+  const coverRadiusNm = sheet === 'emergency' ? Math.max(6, Math.min(15, (glideReach?.max ?? 5) + 1)) : horizonOn ? 10 : 2;
   const cover = useCover(started && fix ? fix : null, coverRadiusNm);
   // In an emergency: the best places to put down off an airfield, worked out again as the aircraft
   // moves (every few seconds at most) or more of the map comes in.
@@ -1095,7 +1107,6 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     });
   }, [spotsShown, mapGen]);
   // The horizon's picture: the ground by what it is, obstacles, traffic and the next waypoint.
-  const horizonOn = hudMode === 'inset' && !!started;
   const horizonGround = React.useMemo(() => {
     const eye = horizonOn ? eyeOf(fix) : null;
     return eye && cover ? groundPicture(eye, cover, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [];
@@ -1842,11 +1853,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         onPointerUpCapture={() => { press.current = null; }}
         // A second finger is a pinch, not a look round.
         onTouchStartCapture={e => { if (e.touches.length > 1) press.current = null; }}>
-        {/* The map's window: the whole view, or (swapped) the inset, which cuts off the turning square. */}
-        <div className="absolute"
+        {/* The map's window: the whole view, or (the horizon main) the inset, which cuts off the turning square;
+            hidden without the inset (Leaflet keeps its size there). */}
+        <div className="absolute" data-testid="nav-map-window"
           style={horizonMain
             ? { left: 8, bottom: strip + 8, width: insetW, height: insetW, zIndex: 965, overflow: 'hidden', boxSizing: 'border-box',
-              borderRadius: 10, border: `${INSET_BORDER}px solid #0f172a`, boxShadow: '0 8px 20px rgba(0,0,0,.45)' }
+              borderRadius: 10, border: `${INSET_BORDER}px solid #0f172a`, boxShadow: '0 8px 20px rgba(0,0,0,.45)',
+              visibility: showInset ? undefined : 'hidden' }
             : { left: 0, top: 0, right: 0, bottom: 0 }}>
           <div ref={container} aria-label="Navigation map"
             // The class list stays as written: Leaflet adds its own to it (track-up's is set below, not here).
@@ -1863,12 +1876,17 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <RouteProfileChart {...profile} compact={{ height: PROFILE_H - 4 }} aircraft={profileAt}/>
           </div>
         )}
-        {hudMode === 'map' && started && fix && (
+        {!horizonMain && mapHud && started && fix && (
           <Hud speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
             bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} centred={follow} atY={box ? trackUpAt : 0.5}/>
         )}
-        {/* The horizon: a window in the lower left, or (swapped) the whole view with the map in the window. */}
-        {hudMode === 'inset' && started && fix && (() => {
+        {/* The horizon: the whole view (with the map in the window, if wanted), or a window in the lower left. */}
+        {horizonMain && !fix && (
+          <div className="absolute inset-x-0 top-0 z-[940] flex items-center justify-center bg-slate-900 text-sm text-slate-300" style={{ bottom: strip }}>
+            Waiting for GPS…
+          </div>
+        )}
+        {horizonOn && fix && (() => {
           const attitude = (scale: number) => (
             <Attitude speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
               bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}
@@ -1880,15 +1898,17 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               <div className="absolute inset-x-0 top-0 z-[940]" style={{ bottom: strip }}>
                 {attitude(attitudeScale(frameSize?.w ?? 360, (frameSize?.h ?? 600) - strip, 0.8, 1.8))}
               </div>
-              <button type="button" aria-label="Map: make it the main view" title="Make the map the main view"
-                className="absolute left-2 z-[970] rounded-[10px]" style={{ bottom: strip + 8, width: insetW, height: insetW }}
-                onClick={() => setSwapped(false)}/>
+              {showInset && (
+                <button type="button" aria-label="Map: make it the main view" title="Make the map the main view"
+                  className="absolute left-2 z-[970] rounded-[10px]" style={{ bottom: strip + 8, width: insetW, height: insetW }}
+                  onClick={() => setMainView('map')}/>
+              )}
             </>
-          ) : (
+          ) : showInset && (
             <button type="button" aria-label="Horizon: make it the main view" title="Make the horizon the main view"
               className="absolute left-2 z-[965] overflow-hidden rounded-[10px] border-2 border-slate-900 shadow-xl"
               style={{ bottom: strip + 8, width: insetW, height: Math.round(insetW * 0.9) }}
-              onClick={() => { setSwapped(true); setHorizonMenuOpen(false); }}>
+              onClick={() => { setMainView('horizon'); setHorizonMenuOpen(false); }}>
               {attitude(attitudeScale(insetW, insetW * 0.9, 0.3, 1))}
             </button>
           );
@@ -1954,6 +1974,18 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           return (
             <div className={`pointer-events-none absolute right-[10px] z-[1001] flex flex-col items-end gap-1 ${horizonMain ? 'top-2' : 'top-[84px]'}`}>
               <div className="pointer-events-auto flex gap-1">
+                {started && (
+                  <div role="group" aria-label="Main view" className="flex overflow-hidden rounded-md shadow-lg">
+                    {(['map', 'horizon'] as const).map(v => (
+                      <button key={v} type="button" aria-pressed={mainView === v} aria-label={`Main view: ${v}`}
+                        title={v === 'map' ? 'The map as the main view' : 'The artificial horizon as the main view'}
+                        onClick={() => { if (v !== mainView) { setMainView(v); setHorizonMenuOpen(false); } }}
+                        className={`px-2 py-1.5 text-xs font-semibold ${rows ? 'min-h-[40px]' : ''} ${mainView === v ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
+                        {v === 'map' ? 'MAP' : 'AH'}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {button(trackUp ? 'TRK↑' : 'N↑', trackUp, () => { if (!trackUp) recenter(); toggleTrackUp(); },
                   trackUp ? 'Track up: the map turns with your track. Tap for north up.' : 'North up. Tap for track up: the map turns with your track.')}
                 <button type="button" aria-expanded={menuOpen} aria-controls="nav-map-menu"
@@ -1975,11 +2007,14 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                   {button('TFC', showTraffic, toggleTraffic, 'Traffic: aircraft sending ADS-B (online)')}
                   {profileFits && button('PRF', showProfile, toggleProfile, 'The route from the side along the bottom: terrain, cloud, the planned path and where you are')}
                   {button('VOX', voiceOn, toggleVoice, 'Spoken warnings (traffic, terrain, airspace, fuel…)')}
-                  {hudMode === 'inset' && trip && button('FD', showFd, toggleFd,
+                  {button('INSET', showInset, toggleInset,
+                    horizonMain ? 'The map in a small window over the horizon (tap it to make it the main view)'
+                      : 'The artificial horizon in a small window over the map (tap it to make it the main view)',
+                    `Inset: ${horizonMain ? 'map' : 'horizon'}`)}
+                  {!horizonMain && button('HUD', mapHud, toggleMapHud,
+                    'HUD on the map: speed and altitude tapes, bank and horizon round the aircraft (worked out from the GPS: no gyro)')}
+                  {horizonOn && trip && button('FD', showFd, toggleFd,
                     'Flight director on the horizon: magenta bars for the bank and climb that follow the planned route and altitudes, and the route ahead. From the GPS only: for orientation.')}
-                  {button(hudMode === 'inset' ? 'HUD ▣' : 'HUD', hudMode !== 'off', () => { cycleHud(); setSwapped(false); },
-                    'HUD: speed and altitude tapes, bank and horizon (worked out from the GPS: no gyro). Tap for off → on the map → horizon inset; tap the inset to swap it with the map.',
-                    `HUD: ${hudMode === 'off' ? 'off' : hudMode === 'map' ? 'on the map' : 'horizon inset'}`)}
                 </div>
               )}
             </div>

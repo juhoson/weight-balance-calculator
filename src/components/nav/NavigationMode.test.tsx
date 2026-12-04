@@ -515,24 +515,45 @@ test('in flight: fuel against the reserve, and the arrival QNH on the way down',
   expect(screen.queryByRole('status', { name: 'Set QNH' })).toBeNull();
 });
 
-test('the HUD: off, on the map, or a horizon inset that swaps places with the map', async () => {
+test('the main view: the map or the horizon, the other one in a window if wanted, and the HUD on the map', async () => {
   await open();
   fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
   await screen.findByText('DEMO FLIGHT (4× speed)');
-  fireEvent.click(screen.getByRole('button', { name: 'HUD: off' }));
-  expect(screen.getByTestId('hud')).toBeInTheDocument();
-  expect(screen.queryByTestId('attitude')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'HUD: on the map' }));
-  expect(screen.getByTestId('attitude')).toBeInTheDocument();
-  // Tapped, the horizon is the main view and the map the small window; tapped again, back.
-  fireEvent.click(screen.getByRole('button', { name: 'Horizon: make it the main view' }));
-  expect(screen.getByLabelText('Navigation map').parentElement?.style.zIndex).toBe('965');
-  fireEvent.click(screen.getByRole('button', { name: 'Map: make it the main view' }));
-  expect(screen.getByLabelText('Navigation map').parentElement?.style.zIndex).toBe('');
-  expect(localStorage.getItem('nav.hudMode')).toBe('inset');
-  fireEvent.click(screen.getByRole('button', { name: 'HUD: horizon inset' }));
-  expect(screen.queryByTestId('attitude')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Main view: map' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.queryByTestId('hud')).toBeNull();
+  expect(screen.queryByTestId('attitude')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'HUD' }));
+  expect(screen.getByTestId('hud')).toBeInTheDocument();
+  // The horizon in the window over the map; tapped, it is the main view and the map the window.
+  fireEvent.click(screen.getByRole('button', { name: 'Inset: horizon' }));
+  expect(screen.getByTestId('attitude')).toBeInTheDocument();
+  expect(screen.getAllByTestId('hud')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Horizon: make it the main view' }));
+  expect(screen.getByRole('button', { name: 'Main view: horizon' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByTestId('nav-map-window').style.zIndex).toBe('965');
+  expect(screen.getByTestId('nav-map-window').style.visibility).toBe('');
+  // The tapes are the horizon's own; the map's HUD is not drawn under it.
+  expect(screen.getAllByTestId('hud')).toHaveLength(1);
+  // Without the window: only the horizon.
+  fireEvent.click(screen.getByRole('button', { name: 'Map and display options' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Inset: map' }));
+  expect(screen.getByTestId('nav-map-window').style.visibility).toBe('hidden');
+  expect(screen.queryByRole('button', { name: 'Map: make it the main view' })).toBeNull();
+  expect(localStorage.getItem('nav.mainView')).toBe('horizon');
+  expect(localStorage.getItem('nav.inset')).toBe('no');
+  // The switch: back to the map, with no window now.
+  fireEvent.click(screen.getByRole('button', { name: 'Main view: map' }));
+  expect(screen.getByTestId('nav-map-window').style.zIndex).toBe('');
+  expect(screen.queryByTestId('attitude')).toBeNull();
+  expect(screen.getByTestId('hud')).toBeInTheDocument();
+});
+
+test('the old HUD setting carries over: the horizon inset becomes the inset', async () => {
+  localStorage.setItem('nav.hudMode', 'inset');
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+  expect(await screen.findByRole('button', { name: 'Horizon: make it the main view' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'HUD' })).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('the demo flight carries on when the planner redraws (e.g. VOX saved with the account)', async () => {
@@ -553,7 +574,7 @@ test('the map in the inset turns with the track too, and north up stays north up
   const before = w.ResizeObserver;
   w.ResizeObserver = class { observe() { /* sizes are 0 here */ } disconnect() { /* nothing */ } };
   try {
-    localStorage.setItem('nav.hudMode', 'inset');
+    localStorage.setItem('nav.inset', 'yes');
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Horizon: make it the main view' }));
@@ -601,7 +622,7 @@ test('on a phone the options start hidden', async () => {
 });
 
 test('over the full horizon the options start hidden each time, and the map keeps its own choice', async () => {
-  localStorage.setItem('nav.hudMode', 'inset');
+  localStorage.setItem('nav.inset', 'yes');
   await open();
   fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
   const swap = () => fireEvent.click(screen.getByRole('button', { name: 'Horizon: make it the main view' }));
