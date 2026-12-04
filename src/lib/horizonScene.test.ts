@@ -1,5 +1,5 @@
 import { Cover, type CoverAt } from './landcover';
-import { groundPicture, obstaclesSeen, trafficSeen, waypointSeen } from './horizonScene';
+import { groundPicture, groundRings, obstaclesSeen, trafficSeen, waypointSeen } from './horizonScene';
 import type { Obstacle } from './obstacles';
 import type { TrafficNear } from './traffic';
 
@@ -56,4 +56,15 @@ it('the next waypoint: its bearing off the track and where it is on the ground',
   const behind = waypointSeen(eye, { lat: eye.lat - 5 / 60, lon: eye.lon - 0.01 }, 0, 'ESSA');
   expect(Math.abs(behind.relDeg)).toBeGreaterThan(170);
   expect(behind.at).toBeNull();
+});
+
+it('the ground in bands about a degree tall as seen, near and far, from low and high', () => {
+  for (const ft of [300, 1500, 5000]) {
+    const rings = groundRings(ft);
+    expect(rings[rings.length - 1]).toBe(11);
+    const down = rings.map(nm => (Math.atan(ft / 6076.12 / nm) * 180) / Math.PI);
+    expect(down[0]).toBeCloseTo(60, 5); // the nearest: below the bottom of the picture
+    for (let i = 0; i + 1 < down.length; i++) expect(down[i] - down[i + 1]).toBeLessThanOrEqual(1.0001);
+    expect(rings.length).toBeLessThan(80);
+  }
 });

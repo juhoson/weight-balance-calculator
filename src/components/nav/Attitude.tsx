@@ -37,7 +37,8 @@ const Scene: React.FC<{
   const z = Math.max(0.6, Math.min(1, scale)), words = scale >= 0.7;
   if (layer === 'ground') {
     return (
-      <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
+      // Softened a little: the map's land use is in cells, and the picture is for orientation only.
+      <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible', filter: `blur(${(0.12 * k).toFixed(1)}px)` }}>
         {ground.map((g, i) => (
           <polygon key={i} points={pointsOf(g.points, k)} fill={COVER_COLOUR[g.cover]} opacity={g.opacity}
             stroke={COVER_COLOUR[g.cover]} strokeWidth={0.6} strokeLinejoin="round"/>

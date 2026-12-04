@@ -13,10 +13,30 @@ import { relativeAltText, type TrafficNear } from './traffic';
 type At = { lat: number; lon: number };
 export type Eye = At & { altFt: number; trackDeg: number };
 
-/** The ground is drawn between these distances, NM (closer together near, where it is seen big) ... */
-const RINGS_NM = [0.08, 0.1, 0.13, 0.17, 0.22, 0.28, 0.36, 0.46, 0.6, 0.77, 1, 1.3, 1.7, 2.2, 2.9, 3.8, 5, 6.5, 8.5, 11];
+const FT_PER_NM = 6076.12;
+/** The ground is drawn from this far, NM, ... */
+const GROUND_FAR_NM = 11;
+/** ... to where it is this far below the horizontal, degrees (below the bottom of the picture), ... */
+const GROUND_NEAR_DEG = 60;
 /** ... and these degrees either side of the track, in steps of this. */
-const GROUND_HALF_DEG = 69, GROUND_STEP_DEG = 3;
+const GROUND_HALF_DEG = 69, GROUND_STEP_DEG = 1.5;
+
+/**
+ * The distances between which the ground is drawn in bands, NM, nearest first: as seen from this
+ * high, about a degree apart (closer near the horizon, where the ground is foreshortened), so a band
+ * near the aircraft is no bigger on the screen than one far off.
+ */
+export function groundRings(heightFt: number): number[] {
+  const h = Math.max(50, heightFt) / FT_PER_NM;
+  const rad = Math.PI / 180;
+  const out = [GROUND_FAR_NM];
+  let deg = Math.atan(h / GROUND_FAR_NM) / rad;
+  while (deg < GROUND_NEAR_DEG) {
+    deg += Math.max(0.3, Math.min(1, deg * 0.2));
+    out.push(h / Math.tan(Math.min(deg, GROUND_NEAR_DEG) * rad));
+  }
+  return out.reverse();
+}
 
 export interface GroundPatch {
   cover: Cover;
@@ -45,14 +65,15 @@ export const COVER_COLOUR: Partial<Record<Cover, string>> = {
 export function groundPicture(eye: Eye, cover: CoverAt, groundFt: (p: At) => number): GroundPatch[] {
   const cols = Math.round((2 * GROUND_HALF_DEG) / GROUND_STEP_DEG) + 1;
   const offs = Array.from({ length: cols }, (_, j) => -GROUND_HALF_DEG + j * GROUND_STEP_DEG);
-  const seen: Array<Array<Deg | null>> = RINGS_NM.map(nm => offs.map(o => {
+  const rings = groundRings(eye.altFt - groundFt(eye));
+  const seen: Array<Array<Deg | null>> = rings.map(nm => offs.map(o => {
     const p = pointAhead(eye, eye.trackDeg + o, nm);
     return seenFrom(eye, p, Math.min(groundFt(p), eye.altFt - 3));
   }));
   const out: GroundPatch[] = [];
-  for (let i = 0; i + 1 < RINGS_NM.length; i++) {
-    const midNm = (RINGS_NM[i] + RINGS_NM[i + 1]) / 2;
-    const opacity = 1 - 0.45 * (i / (RINGS_NM.length - 2));
+  for (let i = 0; i + 1 < rings.length; i++) {
+    const midNm = (rings[i] + rings[i + 1]) / 2;
+    const opacity = 1 - 0.45 * Math.max(0, Math.min(1, Math.log(midNm / 0.1) / Math.log(GROUND_FAR_NM / 0.1)));
     let from = -1, kind: Cover | null = null;
     const flush = (to: number) => {
       if (kind == null || from < 0 || !COVER_COLOUR[kind]) return;
