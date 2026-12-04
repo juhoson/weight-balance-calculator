@@ -643,6 +643,22 @@ test('over the full horizon the options start hidden each time, and the map keep
   expect(localStorage.getItem('nav.menuOpen')).toBeNull();
 });
 
+test('the horizon\'s ground: coloured by what it is, or (GND off, remembered) one plain colour', async () => {
+  const { Cover } = jest.requireActual('../../lib/landcover') as typeof import('../../lib/landcover');
+  mockCover = () => Cover.FOREST;
+  localStorage.setItem('nav.mainView', 'horizon');
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+  expect(await screen.findByTestId('horizon-ground', {}, { timeout: 5000 })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Map and display options' }));
+  const gnd = screen.getByRole('button', { name: 'GND' });
+  expect(gnd).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(gnd);
+  expect(screen.queryByTestId('horizon-ground')).toBeNull();
+  expect(localStorage.getItem('nav.groundCover')).toBe('no');
+  expect(screen.getByRole('button', { name: 'GND' })).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('low over a lake and coming down: the ditching warning; the emergency page has a field to land in, into wind', async () => {
   // Flat ground at sea level; a lake west of 16.93E, fields east of it.
   let terrainAsked = false;

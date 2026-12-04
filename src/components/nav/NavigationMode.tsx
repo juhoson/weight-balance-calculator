@@ -116,6 +116,8 @@ const SHOW_OBSTACLE_KEY = 'nav.showObstacles';
 const SHOW_HUD_KEY = 'nav.showHud';
 const SHOW_PROFILE_KEY = 'nav.showProfile';
 const SHOW_FD_KEY = 'nav.showFd';
+/** The horizon's ground coloured by what it is (fields, forest, water, built-up), or one plain colour. */
+const GROUND_COVER_KEY = 'nav.groundCover';
 const TRACK_UP_KEY = 'nav.trackUp';
 const SHOW_TRAFFIC_KEY = 'nav.showTraffic';
 const STATUS_OPEN_KEY = 'nav.statusOpen';
@@ -806,6 +808,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const [trackUp, toggleTrackUp] = useShown(TRACK_UP_KEY, true);
   const [showProfile, toggleProfile] = useShown(SHOW_PROFILE_KEY, true);
   const [showFd, toggleFd] = useShown(SHOW_FD_KEY, false);
+  const [groundCover, toggleGroundCover] = useShown(GROUND_COVER_KEY, true);
   const profileFits = !!profile && profile.legs.length > 0 && !!frameSize && frameSize.w >= PROFILE_MIN_W && frameSize.h >= PROFILE_MIN_H;
   const strip = profileFits && showProfile && !!started ? PROFILE_H + 12 : 0;
   /** The horizon inset's (or, swapped, the small map's) width. */
@@ -1056,7 +1059,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const glideNm = fix?.altFt != null && groundFt != null ? glideRangeNm(fix.altFt - groundFt, ratio) : null;
   // What the ground is (fields, forest, water, built-up), from the base map's tiles (kept offline along
   // the route): for the horizon's ground, the landing spots in an emergency, and the ditching checklist.
-  const coverRadiusNm = sheet === 'emergency' ? Math.max(6, Math.min(15, (glideReach?.max ?? 5) + 1)) : horizonOn ? 10 : 2;
+  const coverRadiusNm = sheet === 'emergency' ? Math.max(6, Math.min(15, (glideReach?.max ?? 5) + 1)) : horizonOn && groundCover ? 10 : 2;
   const cover = useCover(started && fix ? fix : null, coverRadiusNm);
   // In an emergency: the best places to put down off an airfield, worked out again as the aircraft
   // moves (every few seconds at most) or more of the map comes in.
@@ -1116,10 +1119,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     });
   }, [spotsShown, mapGen]);
   // The horizon's picture: the ground by what it is, obstacles, traffic and the next waypoint.
+  // (Without the colours, one plain ground: the obstacles, traffic and waypoint are still drawn on it.)
   const horizonGround = React.useMemo(() => {
-    const eye = horizonOn ? eyeOf(fix) : null;
+    const eye = horizonOn && groundCover ? eyeOf(fix) : null;
     return eye && cover ? groundPicture(eye, cover, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [];
-  }, [horizonOn, fix, cover, terrain, groundFt]);
+  }, [horizonOn, groundCover, fix, cover, terrain, groundFt]);
   const horizonObstacles = React.useMemo(() => {
     const eye = horizonOn && showObstacle ? eyeOf(fix) : null;
     return eye && obstaclesHere ? obstaclesSeen(eye, obstaclesHere.obstacles, OBSTACLE_MARGIN_FT) : [];
@@ -2022,6 +2026,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                     `Inset: ${horizonMain ? 'map' : 'horizon'}`)}
                   {!horizonMain && button('HUD', mapHud, toggleMapHud,
                     'HUD on the map: speed and altitude tapes, bank and horizon round the aircraft (worked out from the GPS: no gyro)')}
+                  {horizonOn && button('GND', groundCover, toggleGroundCover,
+                    'The ground on the horizon coloured by what it is (fields, forest, water, built-up, from the map); off: one plain colour')}
                   {horizonOn && trip && button('FD', showFd, toggleFd,
                     'Flight director on the horizon: magenta bars for the bank and climb that follow the planned route and altitudes, and the route ahead. From the GPS only: for orientation.')}
                 </div>
