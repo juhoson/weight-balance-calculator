@@ -575,3 +575,18 @@ input::-webkit-inner-spin-button {
 .route-map:not(.route-map--close) .leaflet-tooltip.nav-arrival-turn {
   display: none;
 }
+
+/* Navigation mode at night (after sunset, or set on): the base map dark and dimmed, the airspace
+   overlay a little dimmer, so the screen doesn't spoil the pilot's night vision. */
+.nav-night .basemap-tiles:not(.basemap-dark) {
+  filter: invert(1) hue-rotate(180deg) brightness(0.7) contrast(0.85) saturate(0.6);
+}
+.nav-night .basemap-tiles.basemap-dark {
+  filter: brightness(0.75);
+}
+.nav-night .airspace-tiles {
+  filter: brightness(0.8);
+}
+.nav-night .leaflet-container {
+  background: #0b1120;
+}

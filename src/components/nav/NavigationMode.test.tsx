@@ -238,10 +238,51 @@ test('emergency lists the nearest airfields within glide; Direct to steers to on
   fireEvent.click(within(rows[1]).getByRole('button', { name: 'Direct to' }));
   expect(screen.getByText(/^Direct to ESS[XB]$/)).toBeInTheDocument();
   // Which way to turn: eastbound now, the field west of here.
-  expect(within(screen.getByRole('status', { name: 'Direct to' })).getByText(/^TURN (LEFT|RIGHT) HEADING \d{3}$/)).toBeInTheDocument();
+  expect(within(screen.getByRole('status', { name: 'Direct to' })).getByText(/^TURN (LEFT|RIGHT) HEADING \d{3}°M$/)).toBeInTheDocument();
   expect(screen.getByText(/no wind known/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Back to route' }));
   expect(screen.getByText(/^Next ESSB/)).toBeInTheDocument();
+});
+
+test('divert: the nearest airfields with the magnetic heading; a diversion is not an emergency (blue, not sent)', async () => {
+  const watchPosition = jest.fn((ok: PositionCallback) => {
+    ok({ timestamp: Date.now(), coords: { latitude: 59.59, longitude: 16.7, altitude: 914.4, speed: 50, heading: 100, accuracy: 8 } } as GeolocationPosition);
+    return 1;
+  });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch: jest.fn() } });
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  await screen.findByText(/^Next ESSB/);
+  // The heading to fly to the next point, magnetic.
+  expect(screen.getByTestId('heading-to-fly')).toHaveTextContent(/^MH \d{3}/);
+  await waitFor(() => expect(fetchAirportsAlong).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole('button', { name: /Divert/ }));
+  const sheet = screen.getByRole('region', { name: 'Divert' });
+  const rows = within(sheet).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('ESOW');
+  expect(rows[0]).toHaveTextContent(/MH \d{3}/);
+  expect(within(sheet).queryByText('MAYDAY')).not.toBeInTheDocument();
+  fireEvent.click(within(rows[1]).getByRole('button', { name: 'Divert' }));
+  expect(screen.getByText(/^Divert to ESS[XB]$/)).toBeInTheDocument();
+  expect(within(screen.getByRole('status', { name: 'Direct to' })).getByText(/^TURN (LEFT|RIGHT) HEADING \d{3}°M$/)).toBeInTheDocument();
+  expect(screen.getByRole('status', { name: 'Direct to' })).toHaveClass('bg-sky-900');
+  expect(screen.queryByTestId('emergency-track-status')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to route' }));
+  expect(screen.getByText(/^Next ESSB/)).toBeInTheDocument();
+});
+
+test('night colours: automatic after sunset where the aircraft is, or set on and off from the menu (remembered)', async () => {
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
+  const root = screen.getByRole('dialog', { name: 'Navigation mode' });
+  const night = await screen.findByRole('button', { name: /^Night colours: auto$/ });
+  fireEvent.click(night);
+  expect(root).toHaveClass('nav-night');
+  expect(localStorage.getItem('nav.night')).toBe('on');
+  fireEvent.click(screen.getByRole('button', { name: 'Night colours: on' }));
+  expect(root).not.toHaveClass('nav-night');
+  fireEvent.click(screen.getByRole('button', { name: 'Night colours: off' }));
+  expect(localStorage.getItem('nav.night')).toBe('auto');
 });
 
 test('with the server\'s own base map: drawn from it, and the route\'s tiles are saved for offline (then redrawn from them)', async () => {
@@ -447,7 +488,7 @@ test('without a route: GPS only, no demo; the airspace and airfields around the 
   const here = await screen.findByRole('status', { name: 'Airspace here' });
   expect(await within(here).findByText('VÄSTERÅS CTR')).toBeInTheDocument();
   expect(screen.getByText('Next none')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'No route' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: /Divert/ })).toBeEnabled();
 });
 
 test('traffic near the aircraft is on the map with its height, and one heading for us is called out', async () => {

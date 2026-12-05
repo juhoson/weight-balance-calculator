@@ -136,3 +136,22 @@ export function tankSwitchDue(takeoffAt: number | null, lastSwitchAt: number | n
   if (flownMin + (toGoMinutes ?? 0) < TANK_SWITCH_FLIGHT_MIN) return false;
   return (now - Math.max(takeoffAt, lastSwitchAt ?? 0)) / 60_000 >= TANK_SWITCH_EVERY_MIN;
 }
+
+/**
+ * The sun's height above the horizon, degrees, at a moment and place (NOAA's approximation, good to a
+ * fraction of a degree): below about −0.8 the sun has set.
+ */
+export function sunElevationDeg(at: Date, lat: number, lon: number): number {
+  const days = (at.getTime() - Date.UTC(2000, 0, 1, 12)) / 86_400_000;
+  const m = (357.5291 + 0.98560028 * days) % 360;
+  const c = 1.9148 * Math.sin(m * rad) + 0.02 * Math.sin(2 * m * rad) + 0.0003 * Math.sin(3 * m * rad);
+  const ecliptic = (m + c + 180 + 102.9372) % 360;
+  const decl = Math.asin(Math.sin(ecliptic * rad) * Math.sin(23.4397 * rad));
+  const rightAscension = Math.atan2(Math.sin(ecliptic * rad) * Math.cos(23.4397 * rad), Math.cos(ecliptic * rad));
+  const siderealDeg = (280.16 + 360.9856235 * days + lon) % 360;
+  const hourAngle = siderealDeg * rad - rightAscension;
+  return Math.asin(Math.sin(lat * rad) * Math.sin(decl) + Math.cos(lat * rad) * Math.cos(decl) * Math.cos(hourAngle)) / rad;
+}
+
+/** After sunset (and before sunrise): navigation mode's night colours, when set to automatic. */
+export const isAfterSunset = (at: Date, lat: number, lon: number) => sunElevationDeg(at, lat, lon) < -0.833;

@@ -1,7 +1,7 @@
 import React from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Plane, Play, Radio, Timer, TriangleAlert, VolumeX, X } from 'lucide-react';
+import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Timer, TriangleAlert, VolumeX, X } from 'lucide-react';
 import {
   acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, ApiError, BASEMAP_TILE_URL, endEmergencyTrack, fetchAirportsAlong,
   fetchAirspacesAlong, fetchMapArea, fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, sendEmergencyBatch, startEmergencyTrack,
@@ -29,7 +29,7 @@ import { adviceFor, crossingsAlong } from '../../lib/airspace';
 import { routeLabels } from '../../lib/routePoint';
 import type { RoutePosition } from '../../lib/openMeteo';
 import { GENERIC_EMERGENCY_CHECKLIST, MAYDAY_CALL } from '../../lib/emergencyChecklist';
-import { fullScreen, isNative, keepScreenOn, watchPosition } from '../../lib/native';
+import { fullScreen, isNative, keepScreenOn, vibrateWarning, watchPosition } from '../../lib/native';
 import { cachedTileLayer } from '../../lib/tileCache';
 import { relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, trafficNear } from '../../lib/traffic';
 import { departureClimbLabel, DEPARTURE_TURN_FT } from '../../lib/departure';
@@ -43,7 +43,7 @@ import { addLayoutPanes, drawAirportLayouts } from './airportLayer';
 import { loadAerodrome, useArrivalPlan } from '../../lib/useArrivalPlan';
 import { type FiledPlan, loadFiledPlan, storeFiledPlan } from '../../lib/icaoFlightPlan';
 import { type Clip, clockClip, digitClips, hush, inMinutesClip, say, unlockVoice } from '../../lib/voice';
-import { callDue, daylightWarning, floorAhead, type FuelPlan, FUEL_WARN_MIN, fuelState, PUMP_OFF_AFTER_MS, QNH_NM, tankSwitchDue } from '../../lib/flightWarnings';
+import { callDue, daylightWarning, isAfterSunset, floorAhead, type FuelPlan, FUEL_WARN_MIN, fuelState, PUMP_OFF_AFTER_MS, QNH_NM, tankSwitchDue } from '../../lib/flightWarnings';
 import { type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
 import { type ArrivalPoint, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
 import RouteProfileChart from '../route/RouteProfileChart';
@@ -54,6 +54,7 @@ import {
   areaAround, demoStart, demoStep, glideRangeNm, isControlled, nearestAirfields, NEXT_AIRSPACE_NM, nextAirspace, pad3, pointAhead, positionAlong,
   airspaceSummary, restrictedAhead, roundedRoute, routeLengthNm, turnRadiusNm,
 } from '../../lib/navigation';
+import { toMagnetic, variationAt } from '../../lib/enroute';
 import { distanceNm, type Forecast, forecastAt, fromOf, speedOf, type Wind, windNow } from '../../lib/openMeteo';
 import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
@@ -112,6 +113,7 @@ const RATIO_KEY = 'nav.glideRatio';
 /** Visual reporting points this far either side of the route are drawn, whichever airport they belong to. */
 const VRP_CORRIDOR_NM = 15;
 const SHOW_VRP_KEY = 'nav.showVrp';
+const NIGHT_KEY = 'nav.night';
 const SHOW_FIX_KEY = 'nav.showIfrFixes';
 const SHOW_NAVAID_KEY = 'nav.showNavaids';
 /** Radio navaids this far from the route are drawn: a VOR is used well off it. */
@@ -312,6 +314,20 @@ function useShown(key: string, initial: boolean): [boolean, () => void] {
   return [shown, toggle];
 }
 
+/** Night colours: automatic (after sunset where the aircraft is), always or never; kept on the device. */
+type NightSetting = 'auto' | 'on' | 'off';
+function useNightSetting(): [NightSetting, () => void] {
+  const [night, setNight] = React.useState<NightSetting>(() => {
+    try { const v = localStorage.getItem(NIGHT_KEY); return v === 'on' || v === 'off' ? v : 'auto'; } catch { return 'auto'; }
+  });
+  const cycle = () => setNight(v => {
+    const next: NightSetting = v === 'auto' ? 'on' : v === 'on' ? 'off' : 'auto';
+    try { localStorage.setItem(NIGHT_KEY, next); } catch { /* private mode */ }
+    return next;
+  });
+  return [night, cycle];
+}
+
 function useGlideRatio(): [number, (n: number) => void] {
   const [ratio, setRatio] = React.useState(() => {
     try { const n = Number(localStorage.getItem(RATIO_KEY)); return n >= 3 && n <= 30 ? n : DEFAULT_GLIDE_RATIO; } catch { return DEFAULT_GLIDE_RATIO; }
@@ -376,8 +392,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const [fix, setFix] = React.useState<Fix | null>(null);
   const [gpsError, setGpsError] = React.useState<string | null>(null);
   const [follow, setFollow] = React.useState(true);
-  const [sheet, setSheet] = React.useState<null | 'freq' | 'emergency' | 'end'>(null);
+  const [sheet, setSheet] = React.useState<null | 'freq' | 'divert' | 'emergency' | 'end'>(null);
   const [directTo, setDirectTo] = React.useState<AirportInfo | null>(null);
+  /** The Direct-to was chosen under Divert (a diversion, at cruise), not EMERGENCY (at best glide). */
+  const [diverting, setDiverting] = React.useState(false);
   const [airfields, setAirfields] = React.useState<AirportInfo[]>(() => resumed?.airfields?.length ? resumed.airfields : route.filter(a => a.type !== 'point'));
   const [airfieldsState, setAirfieldsState] = React.useState<'loading' | 'ok' | 'error'>(resumed?.airfields?.length ? 'ok' : 'loading');
   const [ratio, setRatio] = useGlideRatio();
@@ -645,6 +663,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           const base = leafletLayer({
             url: BASEMAP_TILE_URL, maxDataZoom: maxZoom, maxZoom: 19, lang: 'en', attribution: PROTOMAPS_CREDIT,
             flavor: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+            className: document.documentElement.classList.contains('dark') ? 'basemap-tiles basemap-dark' : 'basemap-tiles',
           }) as unknown as L.Layer & { rerenderTiles: () => void };
           base.addTo(map);
           tileLayers.current.push({ redraw: () => base.rerenderTiles() });
@@ -750,6 +769,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     });
   }, [reportingPoints, nearVrps]);
   const [showVrp, toggleVrp] = useShown(SHOW_VRP_KEY, true);
+  const [nightSetting, cycleNight] = useNightSetting();
   // The AIP's IFR/GNSS fixes near the route.
   const [showFix, toggleFix] = useShown(SHOW_FIX_KEY, true);
   const fixes = React.useMemo(() => fixesNear(area, VRP_CORRIDOR_NM), [area]);
@@ -953,6 +973,14 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const target = directTo ?? (flown.length === 0 ? null : leg ? flown[leg.index + 1] : flown[flown.length - 1]);
   const targetLabel = directTo ? directTo.code : flown.length === 0 ? 'none' : leg ? flownLabels[leg.index + 1] : flownLabels[flownLabels.length - 1];
   const toTarget = fix && target ? bearingDistance(fix, target) : null;
+  // Night colours (a dark map) after sunset where the aircraft is, unless set always on or off.
+  const night = nightSetting === 'on' || (nightSetting === 'auto' && !!fix && isAfterSunset(new Date(fix.at), fix.lat, fix.lon));
+  // The heading to fly there, magnetic as the planner's nav log (MH): corrected for the forecast wind
+  // at cruise (best glide when it's the emergency's Direct-to).
+  const headingTas = directTo && !diverting ? (bestGlideKt && bestGlideKt > 30 ? bestGlideKt : cruiseKt > 30 ? cruiseKt : 70)
+    : cruiseKt > 30 ? cruiseKt : 100;
+  const magneticHeading = toTarget && fix
+    ? Math.round(toMagnetic(headingFor(toTarget.deg, headingTas, wind), variationAt(fix.lat, fix.lon, new Date(fix.at)))) % 360 : null;
   const here = fix && airspacesNow ? airspacesHere(airspacesNow, fix, fix.altFt) : null;
   const sweden = fix ? swedenControlAt(fix.lat, fix.lon) : null;
   // The next controlled airspace within 10 NM, along the route or straight to the Direct-to field.
@@ -1284,6 +1312,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     }
     o.glide.setLatLngs(glideEdge.map(p => [p.lat, p.lon] as [number, number]));
     o.direct.setLatLngs(directTo ? [at, [directTo.lat, directTo.lon]] : []);
+    o.direct.setStyle({ color: diverting ? '#0284c7' : '#dc2626' });
     const moving = fix.trackDeg != null && (fix.speedKt ?? 0) > TREND_MIN_KT;
     const ahead = (min: number) => (moving ? pointAhead(fix, fix.trackDeg as number, ((fix.speedKt as number) * min) / 60) : fix);
     const end = ahead(TREND_MINUTES[TREND_MINUTES.length - 1]);
@@ -1302,7 +1331,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       if (z !== map.getZoom()) { zooming.current = true; map.setZoom(z, { animate: true }); }
     }
     if (follow) map.panTo(at, { animate: true });
-  }, [fix, glideEdge, directTo, follow, started]);
+  }, [fix, glideEdge, directTo, diverting, follow, started]);
 
   const recenter = () => {
     setFollow(true);
@@ -1341,7 +1370,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const said = React.useRef<Set<string>>(new Set());
   React.useEffect(() => {
     const now = new Set(spoken.map(x => x.key));
-    if (voiceOn && started) spoken.filter(x => !said.current.has(x.key)).forEach(x => say(x.message));
+    const fresh = spoken.filter(x => !said.current.has(x.key));
+    if (voiceOn && started) fresh.forEach(x => say(x.message));
+    // Felt as well as heard (and felt with the voice off): once for each new warning or reminder.
+    if (started && fresh.length > 0) vibrateWarning();
     said.current = now;
   }, [spokenKeys, voiceOn, started]);
   React.useEffect(() => { if (!voiceOn) hush(); }, [voiceOn]);
@@ -1455,7 +1487,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }[adviceFor(a).severity]);
 
   return (
-    <div className="safe-area fixed inset-0 z-[2000] flex flex-col bg-slate-950 text-slate-100 lg:landscape:flex-row" role="dialog" aria-modal="true" aria-label="Navigation mode">
+    <div className={`safe-area fixed inset-0 z-[2000] flex flex-col bg-slate-950 text-slate-100 lg:landscape:flex-row ${night ? 'nav-night' : ''}`} role="dialog" aria-modal="true" aria-label="Navigation mode">
       {/* Portrait: everything stacked around the map. Landscape (a tablet on the knee): the map, and this panel on the right. */}
       <aside className="contents lg:landscape:order-2 lg:landscape:flex lg:landscape:w-[380px] lg:landscape:shrink-0 lg:landscape:flex-col lg:landscape:border-l lg:landscape:border-slate-700">
         {/* Speed, track, altitude and where to. */}
@@ -1467,12 +1499,18 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               AGL {aglFt == null ? '–' : `≈ ${ft(aglFt)}`}
             </span>
           </div>
-          <div className={`${cell} ${directTo ? '!bg-red-900' : ''}`}>
-            <span className={small}>{directTo ? 'Direct to' : 'Next'} {targetLabel}</span>
+          <div className={`${cell} ${directTo ? (diverting ? '!bg-sky-900' : '!bg-red-900') : ''}`}>
+            <span className={small}>{directTo ? (diverting ? 'Divert to' : 'Direct to') : 'Next'} {targetLabel}</span>
             <span className={big}>{toTarget ? `${nmText(toTarget.nm)} NM` : '-'}</span>
             <span className="text-xs tabular-nums text-slate-300">
-              {toTarget ? `${pad3(toTarget.deg)}° · ${eteText(toTarget.nm, fix?.speedKt ?? null)}` : ''}
+              {toTarget ? `${pad3(toTarget.deg)}°T · ${eteText(toTarget.nm, fix?.speedKt ?? null)}` : ''}
             </span>
+            {magneticHeading != null && (
+              <span className="text-xs font-semibold tabular-nums" data-testid="heading-to-fly"
+                title={`The heading to fly, magnetic, in the forecast wind${wind ? ` (${windText(wind)})` : ' (none known: the track)'} at ${headingTas} kt`}>
+                MH {pad3(magneticHeading)}{wind ? '' : ' (no wind)'}
+              </span>
+            )}
           </div>
           <button type="button" aria-label="Close navigation mode" onClick={close}
             className="flex items-center justify-center gap-1 bg-slate-950 px-3 hover:bg-slate-800 lg:landscape:order-first lg:landscape:col-span-2 lg:landscape:justify-end lg:landscape:py-1.5 lg:landscape:text-sm">
@@ -1547,15 +1585,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           })()}
         </div>
 
-        {directTo && toTarget && fix && (() => {
-          const tas = bestGlideKt && bestGlideKt > 30 ? bestGlideKt : cruiseKt > 30 ? cruiseKt : 70;
-          const heading = headingFor(toTarget.deg, tas, wind);
+        {directTo && toTarget && fix && magneticHeading != null && (() => {
           const turn = turnTo(fix.trackDeg, toTarget.deg);
           return (
-            <div role="status" aria-label="Direct to" className="order-2 flex flex-wrap items-baseline gap-x-3 bg-red-900 px-3 py-1.5 text-white">
-              <span className="text-lg font-bold">{turn === 'on' ? 'ON COURSE' : `TURN ${turn.toUpperCase()}`} HEADING {pad3(heading)}</span>
-              <span className="text-xs tabular-nums text-red-100">
-                track {pad3(toTarget.deg)}° to {directTo.code}{wind ? `, wind ${windText(wind)} at ${tas} kt` : ', no wind known'}
+            <div role="status" aria-label="Direct to" className={`order-2 flex flex-wrap items-baseline gap-x-3 px-3 py-1.5 text-white ${diverting ? 'bg-sky-900' : 'bg-red-900'}`}>
+              <span className="text-lg font-bold">{turn === 'on' ? 'ON COURSE' : `TURN ${turn.toUpperCase()}`} HEADING {pad3(magneticHeading)}°M</span>
+              <span className={`text-xs tabular-nums ${diverting ? 'text-sky-100' : 'text-red-100'}`}>
+                track {pad3(toTarget.deg)}°T to {directTo.code}{wind ? `, wind ${windText(wind)} at ${headingTas} kt` : ', no wind known'}
               </span>
             </div>
           );
@@ -1806,6 +1842,39 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               onKeepFlying={() => setSheet(null)}/>
           </Sheet>
         )}
+        {sheet === 'divert' && (
+          <Sheet title="Divert" onClose={() => setSheet(null)}>
+            <div className="space-y-2 text-sm" data-testid="divert">
+              {!fix && <p>Waiting for a position.</p>}
+              <ul className="divide-y divide-slate-700">
+                {nearest.map(n => {
+                  const mh = fix ? Math.round(toMagnetic(headingFor(n.deg, cruiseKt > 30 ? cruiseKt : 100, wind), variationAt(fix.lat, fix.lon, new Date(fix.at)))) % 360 : null;
+                  return (
+                    <li key={n.airport.code} className="flex items-center gap-2 py-2">
+                      <div className="flex-1">
+                        <div><strong>{n.airport.code}</strong> <span className="text-slate-300">{n.airport.name}</span></div>
+                        <div className="text-xs tabular-nums text-slate-300">
+                          {nmText(n.nm)} NM · {mh != null ? `MH ${pad3(mh)}` : `${pad3(n.deg)}°T`} · {eteText(n.nm, fix?.speedKt ?? cruiseKt)}
+                          {n.runway && ` · ${n.runway.lengthFt ? `${ft(n.runway.lengthFt)} ft` : 'runway'} ${n.runway.surface.toLowerCase()}`}
+                          {n.airport.elevationFt != null && ` · elev ${ft(n.airport.elevationFt)} ft`}
+                        </div>
+                      </div>
+                      <button type="button" className="rounded-md bg-sky-700 px-3 py-1.5 font-semibold hover:bg-sky-600"
+                        onClick={() => { setDirectTo(n.airport); setDiverting(true); setFollow(true); setSheet(null); }}>
+                        Divert
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {airfieldsState === 'error' && <p className="text-xs text-amber-300">Only the route&apos;s own airports: the airfield list couldn&apos;t be loaded.</p>}
+              <p className="text-xs text-slate-400">
+                The nearest airfields. Heading at {cruiseKt > 30 ? cruiseKt : 100} kt{wind ? ` in the forecast wind (${windText(wind)})` : ' (no wind known)'}.
+                Check the field&apos;s NOTAMs and tell ATC or the information service. An emergency? Use EMERGENCY instead.
+              </p>
+            </div>
+          </Sheet>
+        )}
         {sheet === 'emergency' && (
           <Sheet title="Emergency" tone="red" onClose={() => setSheet(null)}>
             <div className="space-y-3 text-sm">
@@ -1838,7 +1907,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                       </span>
                     )}
                     <button type="button" className="rounded-md bg-red-700 px-3 py-1.5 font-semibold hover:bg-red-600"
-                      onClick={() => { setDirectTo(n.airport); setFollow(true); setSheet(null); }}>
+                      onClick={() => { setDirectTo(n.airport); setDiverting(false); setFollow(true); setSheet(null); }}>
                       Direct to
                     </button>
                   </li>
@@ -1874,6 +1943,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                                       code: SPOT_CODE[sp.kind], name: spotName(sp.kind), type: 'landing_spot', lat: sp.at.lat, lon: sp.at.lon,
                                       elevationFt: terrainAt(terrain, sp.at), country: '', municipality: '', runways: [],
                                     });
+                                    setDiverting(false);
                                     setFollow(true);
                                     setSheet(null);
                                   }}>
@@ -1936,13 +2006,20 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             onClick={() => setSheet(sheet === 'freq' ? null : 'freq')}>
             <Radio className="h-5 w-5"/> Frequencies
           </button>
-          <button type="button" className="rounded-md bg-slate-800 py-3 font-semibold hover:bg-slate-700 disabled:opacity-50"
-            disabled={!directTo} onClick={() => setDirectTo(null)}>
-            {directTo ? (trip ? 'Back to route' : 'Cancel direct') : trip ? 'On route' : 'No route'}
-          </button>
+          {directTo ? (
+            <button type="button" className="rounded-md bg-slate-800 py-3 font-semibold hover:bg-slate-700"
+              onClick={() => { setDirectTo(null); setDiverting(false); }}>
+              {trip ? 'Back to route' : 'Cancel direct'}
+            </button>
+          ) : (
+            <button type="button" className="flex items-center justify-center gap-2 rounded-md bg-slate-800 py-3 font-semibold hover:bg-slate-700"
+              aria-expanded={sheet === 'divert'} onClick={() => setSheet(sheet === 'divert' ? null : 'divert')}>
+              <Navigation className="h-5 w-5"/> Divert
+            </button>
+          )}
           <button type="button" className="flex items-center justify-center gap-2 rounded-md bg-red-700 py-3 font-bold hover:bg-red-600"
             onClick={() => setSheet(sheet === 'emergency' ? null : 'emergency')}>
-            <TriangleAlert className="h-5 w-5"/> EMERGENCY
+            <TriangleAlert className="h-5 w-5 lg:landscape:hidden"/> EMERGENCY
           </button>
         </div>
       </aside>
@@ -2072,8 +2149,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           // column would cover the altitude tape (a phone, the full horizon) or not fit.
           const rows = horizonMain || (!!frameSize && frameSize.w > 0 && (frameSize.w < MENU_COLUMN_W || frameSize.h < MENU_COLUMN_H));
           const look = (on: boolean) => `rounded-md px-2 py-1.5 text-xs font-semibold shadow-lg ${rows ? 'min-h-[40px]' : ''} ${on ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`;
-          const button = (label: string, on: boolean, onClick: () => void, title: string, name?: string) => (
-            <button key={label} type="button" aria-pressed={on} aria-label={name} onClick={onClick} title={title} className={look(on)}>{label}</button>
+          const button = (label: string, on: boolean, onClick: () => void, title: string, name?: string, word?: string) => (
+            <button key={label} type="button" aria-pressed={on} aria-label={name ?? (word ? label : undefined)} onClick={onClick} title={title} className={look(on)}>
+              {word ? <span className="flex flex-col items-center leading-tight">{label}<span className="text-[9px] font-normal opacity-80">{word}</span></span> : label}
+            </button>
           );
           return (
             <div className={`pointer-events-none absolute right-[10px] z-[1001] flex flex-col items-end gap-1 ${horizonMain ? 'top-2' : 'top-[84px]'}`}>
@@ -2104,23 +2183,26 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               {menuOpen && (
                 <div id="nav-map-menu" role="group" aria-label="Map and display options"
                   className={rows ? 'pointer-events-auto grid grid-cols-4 gap-1 rounded-lg bg-slate-950/80 p-1' : 'pointer-events-auto flex flex-col gap-1'}>
-                  {button('VRP', showVrp, toggleVrp, 'Visual reporting points')}
-                  {button('IFR', showFix, toggleFix, 'IFR/GNSS fixes (AIP ENR 4.4)')}
-                  {button('NAV', showNavaid, toggleNavaid, 'Radio navaids: VOR, DME (AIP ENR 4.1)')}
-                  {button('OBS', showObstacle, toggleObstacle, 'Obstacles (Sweden: 100 m or more, AIP ENR 5.4; elsewhere openAIP, unofficial)')}
-                  {button('TFC', showTraffic, toggleTraffic, 'Traffic: aircraft sending ADS-B (online)')}
-                  {profileFits && button('PRF', showProfile, toggleProfile, 'The route from the side along the bottom: terrain, cloud, the planned path and where you are')}
-                  {button('VOX', voiceOn, toggleVoice, 'Spoken warnings (traffic, terrain, airspace, fuel…)')}
+                  {button('VRP', showVrp, toggleVrp, 'Visual reporting points', undefined, 'Points')}
+                  {button('IFR', showFix, toggleFix, 'IFR/GNSS fixes (AIP ENR 4.4)', undefined, 'Fixes')}
+                  {button('NAV', showNavaid, toggleNavaid, 'Radio navaids: VOR, DME (AIP ENR 4.1)', undefined, 'Navaids')}
+                  {button('OBS', showObstacle, toggleObstacle, 'Obstacles (Sweden: 100 m or more, AIP ENR 5.4; elsewhere openAIP, unofficial)', undefined, 'Obstacles')}
+                  {button('TFC', showTraffic, toggleTraffic, 'Traffic: aircraft sending ADS-B (online)', undefined, 'Traffic')}
+                  {profileFits && button('PRF', showProfile, toggleProfile, 'The route from the side along the bottom: terrain, cloud, the planned path and where you are', undefined, 'Profile')}
+                  {button('VOX', voiceOn, toggleVoice, 'Spoken warnings (traffic, terrain, airspace, fuel…)', undefined, 'Voice')}
+                  {button('NGT', night, cycleNight,
+                    'Night colours: a dark map. Auto: after sunset where you are. Tap for auto → on → off.',
+                    `Night colours: ${nightSetting}`, nightSetting === 'auto' ? 'Auto' : nightSetting === 'on' ? 'On' : 'Off')}
                   {button('INSET', showInset, toggleInset,
                     horizonMain ? 'The map in a small window over the horizon (tap it to make it the main view)'
                       : 'The artificial horizon in a small window over the map (tap it to make it the main view)',
-                    `Inset: ${horizonMain ? 'map' : 'horizon'}`)}
+                    `Inset: ${horizonMain ? 'map' : 'horizon'}`, horizonMain ? 'Map' : 'Horizon')}
                   {!horizonMain && button('HUD', mapHud, toggleMapHud,
-                    'HUD on the map: speed and altitude tapes, bank and horizon round the aircraft (worked out from the GPS: no gyro)')}
+                    'HUD on the map: speed and altitude tapes, bank and horizon round the aircraft (worked out from the GPS: no gyro)', undefined, 'Tapes')}
                   {horizonOn && button('GND', groundCover, toggleGroundCover,
-                    'The ground on the horizon coloured by what it is (fields, forest, water, built-up, from the map); off: one plain colour')}
+                    'The ground on the horizon coloured by what it is (fields, forest, water, built-up, from the map); off: one plain colour', undefined, 'Ground')}
                   {horizonOn && trip && button('FD', showFd, toggleFd,
-                    'Flight director on the horizon: magenta bars for the bank and climb that follow the planned route and altitudes, and the route ahead. From the GPS only: for orientation.')}
+                    'Flight director on the horizon: magenta bars for the bank and climb that follow the planned route and altitudes, and the route ahead. From the GPS only: for orientation.', undefined, 'Director')}
                 </div>
               )}
             </div>

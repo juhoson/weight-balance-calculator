@@ -82,3 +82,17 @@ export async function fullScreen(on: boolean): Promise<void> {
     await (on ? StatusBar.hide() : StatusBar.show());
   } catch { /* not available */ }
 }
+
+/**
+ * A short buzz for a warning, felt when the engine drowns the voice: the phone's warning pattern in
+ * the apps, the web's vibration where the browser has it (Android); nothing on an iPad or iPhone browser.
+ */
+export function vibrateWarning(): void {
+  if (isNative()) {
+    import('@capacitor/haptics')
+      .then(({ Haptics, NotificationType }) => Haptics.notification({ type: NotificationType.Warning }))
+      .catch(() => undefined);
+    return;
+  }
+  try { navigator.vibrate?.([200, 100, 200]); } catch { /* not allowed here */ }
+}

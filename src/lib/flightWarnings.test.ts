@@ -1,4 +1,4 @@
-import { callDue, civilDusk, daylightWarning, feedsFromBothTanks, floorAhead, fuelState, pumpForTankSwitch, tankSwitchDue } from './flightWarnings';
+import { callDue, civilDusk, daylightWarning, feedsFromBothTanks, floorAhead, fuelState, isAfterSunset, pumpForTankSwitch, sunElevationDeg, tankSwitchDue } from './flightWarnings';
 import type { AirspaceView } from '../types/route';
 
 const sq = [[16, 59], [17, 59], [17, 60], [16, 60], [16, 59]] as Array<[number, number]>;
@@ -69,4 +69,16 @@ test('tank switching: every 30 minutes on a flight of an hour or more; not for h
 test('the DA40 switches tanks with the fuel pump on', () => {
   expect(['DA40NG', 'DA40D', 'DA-40'].every(pumpForTankSwitch)).toBe(true);
   expect(['PA28-161', 'C172S', 'DA20'].some(pumpForTankSwitch)).toBe(false);
+});
+
+describe('the sun', () => {
+  // Stockholm (59.33 N, 18.07 E) on 21 June: high at noon, set at midnight; on 21 December: set by 15:00 UTC.
+  test('high at midsummer noon, below the horizon at midwinter afternoon and at night', () => {
+    expect(sunElevationDeg(new Date('2026-06-21T11:00:00Z'), 59.33, 18.07)).toBeGreaterThan(50);
+    expect(sunElevationDeg(new Date('2026-06-21T11:00:00Z'), 59.33, 18.07)).toBeLessThan(56);
+    expect(isAfterSunset(new Date('2026-06-21T11:00:00Z'), 59.33, 18.07)).toBe(false);
+    expect(isAfterSunset(new Date('2026-12-21T15:00:00Z'), 59.33, 18.07)).toBe(true);
+    expect(isAfterSunset(new Date('2026-12-21T10:30:00Z'), 59.33, 18.07)).toBe(false);
+    expect(isAfterSunset(new Date('2026-12-21T23:00:00Z'), 59.33, 18.07)).toBe(true);
+  });
 });
