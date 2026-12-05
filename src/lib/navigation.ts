@@ -424,17 +424,44 @@ export interface RestrictedAhead {
   prohibited: boolean;
 }
 
+/** Turning at least this fast (°/s, smoothed), the path ahead is the turn, not the present track. */
+export const TURNING_DPS = 1;
+/** The turn's path is checked a point this often, s. */
+const TURN_STEP_S = 2;
+
+/**
+ * Where the aircraft goes in the next `seconds` if it keeps turning at `turnDps` (right positive):
+ * an arc from here, ending once it has come full circle.
+ */
+export function turnPath(at: At, trackDeg: number, speedKt: number, turnDps: number, seconds: number): At[] {
+  const out: At[] = [{ lat: at.lat, lon: at.lon }];
+  const stepNm = (speedKt * TURN_STEP_S) / 3600;
+  let p: At = at, track = trackDeg, turned = 0;
+  for (let t = 0; t < seconds && turned < 360; t += TURN_STEP_S) {
+    // Each step flown on the track halfway through it (the chord of the arc).
+    const d = turnDps * TURN_STEP_S;
+    p = pointAhead(p, track + d / 2, stepNm);
+    track += d; turned += Math.abs(d);
+    out.push(p);
+  }
+  return out;
+}
+
 /**
  * The prohibited, restricted or danger area (also TRA, TSA, MTA) the aircraft enters within
- * RESTRICTED_WARN_MIN minutes on its present track and groundspeed, at its altitude (any when
- * unknown); the nearest when more than one. Not one it is already in.
+ * RESTRICTED_WARN_MIN minutes at its groundspeed, at its altitude (any when unknown); the nearest
+ * when more than one. Not one it is already in. Flying straight, on the present track; in a turn
+ * (TURNING_DPS or more), on the turn as it goes on: pointing at an area partway through a turn
+ * isn't a warning, a turn that would carry it in is.
  */
 export function restrictedAhead(fix: { lat: number; lon: number; trackDeg: number | null; speedKt: number | null; altFt: number | null },
-  airspaces: AirspaceView[], insideIds: Set<string> = new Set()): RestrictedAhead | null {
+  airspaces: AirspaceView[], insideIds: Set<string> = new Set(), turnDps = 0): RestrictedAhead | null {
   if (fix.trackDeg == null || fix.speedKt == null || fix.speedKt < RESTRICTED_WARN_MIN_KT) return null;
   const reachNm = (fix.speedKt * RESTRICTED_WARN_MIN) / 60;
-  const end = pointAhead(fix, fix.trackDeg, reachNm);
-  const hit = crossingsAlong([{ code: 'here', lat: fix.lat, lon: fix.lon }, { code: 'ahead', ...end }], airspaces)
+  const path = Math.abs(turnDps) >= TURNING_DPS
+    ? turnPath(fix, fix.trackDeg, fix.speedKt, turnDps, RESTRICTED_WARN_MIN * 60)
+    : [fix, pointAhead(fix, fix.trackDeg, reachNm)];
+  const hit = crossingsAlong(path.map((p, i) => ({ code: `p${i}`, lat: p.lat, lon: p.lon })), airspaces)
     .filter(c => {
       const severity = adviceFor(c.airspace).severity;
       return (severity === 'prohibited' || severity === 'restricted') && !insideIds.has(c.airspace.id)

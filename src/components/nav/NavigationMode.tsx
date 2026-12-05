@@ -989,8 +989,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const ahead10 = fix && flown.length === 0 && fix.trackDeg != null
     ? [{ code: 'here', lat: fix.lat, lon: fix.lon }, { code: 'ahead', ...pointAhead(fix, fix.trackDeg, NEXT_AIRSPACE_NM) }] : null;
   const insideIds = new Set((here?.inside ?? []).map(a => a.id));
-  // A prohibited, restricted or danger area ahead on the track within 3 minutes: get permission (or turn away).
-  const restricted = fix && airspacesNow ? restrictedAhead(fix, airspacesNow, insideIds) : null;
+  // A prohibited, restricted or danger area within 3 minutes, straight ahead or on the turn being flown:
+  // get permission (or turn away).
+  const restricted = fix && airspacesNow ? restrictedAhead(fix, airspacesNow, insideIds, turnDps) : null;
   // Once no longer ahead (entered, or turned away), its permission is forgotten: the next time warns again.
   const restrictedId = restricted?.airspace.id ?? null;
   React.useEffect(() => { if (!restrictedId) setPermittedId(null); }, [restrictedId]);

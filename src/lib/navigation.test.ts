@@ -205,6 +205,18 @@ describe('restrictedAhead', () => {
     // Already inside: the airspace bar says so; not "ahead".
     expect(restrictedAhead(fix, [box('R1', 'R')], new Set(['R1']))).toBeNull();
   });
+
+  test('in a turn, the turn as it goes on: pointing at it partway through is no warning', () => {
+    // Pointing at it, but a standard-rate turn (radius 0.53 NM at 100 kt) stays well short of it.
+    expect(restrictedAhead(fix, [box('R1', 'R')], new Set(), 3)).toBeNull();
+    // Flying west, clear of it; a gentle right turn (radius 1.06 NM) carries it 2.1 NM north: in.
+    const west = { ...fix, trackDeg: 270 };
+    expect(restrictedAhead(west, [box('R1', 'R')])).toBeNull();
+    expect(restrictedAhead(west, [box('R1', 'R')], new Set(), 1.5)?.airspace.id).toBe('R1');
+    expect(restrictedAhead(west, [box('R1', 'R')], new Set(), -1.5)).toBeNull();
+    // Below the turning rate it's straight: GPS noise isn't a turn.
+    expect(restrictedAhead(fix, [box('R1', 'R')], new Set(), 0.5)?.airspace.id).toBe('R1');
+  });
 });
 
 describe('the airspace bar', () => {
