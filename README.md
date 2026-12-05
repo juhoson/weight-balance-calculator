@@ -136,12 +136,3 @@ leaves everything else (sign-in, saved routes) to the network. The base map come
 self-hosted extract (see weight-balance-backend's README); where it doesn't cover the route, the
 navigation mode uses OpenStreetMap's tiles, which aren't kept offline.
 
-### The old address
-
-The app used to live at https://songer.se/weight-balance/ (Loopia). That folder now holds only a
-redirect to flightplanningtool.com (`deploy/songer-redirect.htaccess`); don't deploy the app there.
-If the redirect is ever lost, put it back with:
-
-```bash
-(set -a; . ../cellarmate-home/.env; set +a; node scripts/redirect-old-site.mjs)
-```

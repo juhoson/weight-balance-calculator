@@ -1,4 +1,4 @@
-// A club's own link to the calculator, e.g. https://songer.se/weight-balance/?club=vfk: the page then
+// A club's own link to the calculator, e.g. https://www.flightplanningtool.com/plan/?club=vfk: the page then
 // lists just that club's aircraft and plans from its airfield.
 
 export const CLUB_PARAM = 'club';

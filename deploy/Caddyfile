@@ -22,7 +22,7 @@
 		}
 	}
 
-	# The old address: songer.se/weight-balance/... links and bookmarks land in the planner.
+	# The app's old base path: /weight-balance/... links and bookmarks land in the planner.
 	@old path_regexp old ^/weight-balance(?:/(.*))?$
 	@oldWithQuery {
 		path_regexp old ^/weight-balance(?:/(.*))?$

@@ -2,7 +2,7 @@
 // otherwise the photo of its model. Model photos are from Wikimedia Commons under free licences and
 // must be shown with their credit.
 
-// Under the app's base path: /images on its own domain, /weight-balance/images under songer.se.
+// Under the app's base path (PUBLIC_URL).
 const BASE = `${process.env.PUBLIC_URL ?? ''}/images`;
 
 export interface AircraftPhoto {
