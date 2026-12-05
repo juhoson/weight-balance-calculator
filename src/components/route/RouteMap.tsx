@@ -206,6 +206,7 @@ const RouteMap: React.FC<RouteMapProps> = ({
         maxZoom: status.maxZoom,
         attribution: OPENAIP_CREDIT,
         opacity: 1,
+        className: 'airspace-tiles',
       }).addTo(map);
     }
     overlays['IFR fixes'] = fixes;

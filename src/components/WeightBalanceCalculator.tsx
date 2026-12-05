@@ -63,6 +63,7 @@ import {flightMinutes, MPH_TO_KT} from '../lib/wind';
 import {track} from '../lib/analytics';
 import {lazyWithReload} from '../lib/lazyWithReload';
 import {ChevronLeft, ChevronRight, Navigation} from 'lucide-react';
+import {useTheme} from '../context/theme-provider';
 
 // Leaflet and the mode itself load only when it's opened.
 const NavigationMode = lazyWithReload(() => import('./nav/NavigationMode'));
@@ -830,6 +831,12 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   // until the pilot sets the time themselves.
   // A trip goes somewhere: a different arrival, or via waypoints (a round trip).
   const trip = weather.data && weather.data.distanceNm > 0 ? weather.data : null;
+  // Auto colours go dark after sunset at the departure.
+  const {setPlace} = useTheme();
+  const depLat = weather.data?.departure.lat, depLon = weather.data?.departure.lon;
+  React.useEffect(() => {
+    setPlace(depLat != null && depLon != null ? {lat: depLat, lon: depLon} : null);
+  }, [depLat, depLon, setPlace]);
   const cruise = aircraftList[selectedAircraft]?.performance.fuelConsumption.find(f => f.powerSetting === inputs.powerSetting);
   const cruiseKt = cruise ? Math.round(cruise.speedUnit === 'MPH' ? cruise.speed * MPH_TO_KT : cruise.speed) : 0;
   // With the en-route forecast, each ~25 NM segment is timed at its groundspeed in the wind

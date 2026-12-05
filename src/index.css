@@ -578,6 +578,16 @@ input::-webkit-inner-spin-button {
 
 /* Navigation mode at night (after sunset, or set on): the base map dark and dimmed, the airspace
    overlay a little dimmer, so the screen doesn't spoil the pilot's night vision. */
+/* The planner's maps in the dark colours: the light map turned dark, like navigation mode's night colours. */
+.dark .route-map .basemap-tiles:not(.basemap-dark) {
+  filter: invert(1) hue-rotate(180deg) brightness(0.7) contrast(0.85) saturate(0.6);
+}
+.dark .route-map .airspace-tiles {
+  filter: brightness(0.8);
+}
+.dark .route-map.leaflet-container {
+  background: #0b1120;
+}
 .nav-night .basemap-tiles:not(.basemap-dark) {
   filter: invert(1) hue-rotate(180deg) brightness(0.7) contrast(0.85) saturate(0.6);
 }

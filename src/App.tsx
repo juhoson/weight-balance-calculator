@@ -43,7 +43,7 @@ function App() {
   const shown: View = (view === 'admin' && !adminAccess) || (view === 'profile' && !user && !deleteRequested) ? 'calculator' : view;
 
   return (
-    <ThemeProvider defaultTheme="system">
+    <ThemeProvider defaultTheme="auto">
       <div className="min-h-screen bg-slate-50 text-foreground dark:bg-background">
         <header className="safe-top sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur print:hidden">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
