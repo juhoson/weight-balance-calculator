@@ -1,6 +1,6 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import Attitude, { attitudeScale } from './Attitude';
+import { render, screen, waitFor } from '@testing-library/react';
+import Attitude, { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
 import { endAlong, runwayPicture } from '../../lib/horizonRunway';
 
 it('a horizon behind the HUD: tilted by the bank, moved by the flight path, said to be from the GPS', () => {
@@ -62,4 +62,18 @@ it('the ground by what it is, obstacles, traffic and the next waypoint, with an 
   expect(screen.getByTestId('horizon-waypoint').textContent).toBe('ESOW');
   expect(screen.getByTestId('waypoint-pointer').textContent).toBe('ESOW · 12 NM');
   expect(screen.getByTestId('waypoint-pointer').querySelector('svg')!.style.transform).toBe('rotate(30deg)');
+});
+
+test('live: between fixes the horizon is drawn from where the aircraft has got to by then', async () => {
+  const seen: LiveFix[] = [];
+  const picture = (f: LiveFix): HorizonPicture => {
+    seen.push(f);
+    return { runway: null, fd: null, ground: [], obstacles: [], traffic: [], waypoint: null };
+  };
+  const fix = { lat: 59.5, lon: 16.6, altFt: 2000, trackDeg: 90, speedKt: 120, vsFpm: 0 };
+  render(<LiveAttitude fix={fix} turnDps={0} scale={1} picture={picture}/>);
+  // At once from the fix itself, then moved on east, frame by frame.
+  expect(seen[0]).toMatchObject({ lat: 59.5, lon: 16.6 });
+  await waitFor(() => expect(seen[seen.length - 1].lon).toBeGreaterThan(16.6));
+  expect(screen.getByTestId('attitude')).toBeInTheDocument();
 });

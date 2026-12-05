@@ -3,6 +3,7 @@ import Hud, { HUD_SIZE, PITCH_MAX_PX, PITCH_PX_PER_DEG } from './Hud';
 import type { Deg, RunwayPicture } from '../../lib/horizonRunway';
 import type { FlightDirector } from '../../lib/flightDirector';
 import { COVER_COLOUR, type GroundPatch, type ObstacleSeen, type TrafficSeen, type WaypointSeen } from '../../lib/horizonScene';
+import { bankFor, pathAngle, predictFix, PREDICT_MAX_S } from '../../lib/hud';
 
 interface AttitudeProps {
   speedKt: number | null;
@@ -24,6 +25,8 @@ interface AttitudeProps {
   obstacles?: ObstacleSeen[];
   traffic?: TrafficSeen[];
   waypoint?: WaypointSeen | null;
+  /** Redrawn many times a second (LiveAttitude): no easing, it would lag behind. */
+  live?: boolean;
 }
 
 const pointsOf = (list: Deg[], k: number) => list.map(([x, y]) => `${(x * k).toFixed(1)},${(-y * k).toFixed(1)}`).join(' ');
@@ -37,8 +40,8 @@ const Scene: React.FC<{
   const z = Math.max(0.6, Math.min(1, scale)), words = scale >= 0.7;
   if (layer === 'ground') {
     return (
-      // Softened a little: the map's land use is in cells, and the picture is for orientation only.
-      <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible', filter: `blur(${(0.12 * k).toFixed(1)}px)` }}>
+      // Softened: the map's land use is in cells, and the picture is for orientation only.
+      <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible', filter: `blur(${(0.22 * k).toFixed(1)}px)` }}>
         {ground.map((g, i) => (
           <polygon key={i} points={pointsOf(g.points, k)} fill={COVER_COLOUR[g.cover]} opacity={g.opacity}
             stroke={COVER_COLOUR[g.cover]} strokeWidth={0.6} strokeLinejoin="round"/>
@@ -141,38 +144,39 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
  */
 const Attitude: React.FC<AttitudeProps> = ({
   speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null,
-  ground = [], obstacles = [], traffic = [], waypoint = null,
+  ground = [], obstacles = [], traffic = [], waypoint = null, live = false,
 }) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
   const tilt = `rotate(${-bankDeg}deg) translateY(${pitchPx}px)`;
   const k = PITCH_PX_PER_DEG * scale;
+  const transition = live ? 'none' : 'transform 0.3s linear';
   return (
     <div className="absolute inset-0 overflow-hidden bg-sky-700" data-testid="attitude">
       <div aria-hidden="true" className="absolute left-1/2 top-1/2 h-[4000px] w-[4000px] -translate-x-1/2 -translate-y-1/2">
         <div className="h-full w-full" data-testid="attitude-horizon"
           style={{
-            transform: tilt, transition: 'transform 0.3s linear',
+            transform: tilt, transition,
             background: 'linear-gradient(to bottom, #1d4ed8 0%, #3b82f6 49.8%, #f8fafc 49.8%, #f8fafc 50.1%, #8a5a2b 50.1%, #4a2c12 100%)',
           }}/>
       </div>
       {ground.length > 0 && (
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-ground"
-          style={{ transform: tilt, transition: 'transform 0.3s linear' }}>
+          style={{ transform: tilt, transition }}>
           <Scene k={k} scale={scale} ground={ground} obstacles={[]} traffic={[]} waypoint={null} layer="ground"/>
         </div>
       )}
       {runway && (
         // On the horizon's own transform, so it tilts and moves with the sky and ground.
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-runway"
-          style={{ transform: tilt, transition: 'transform 0.3s linear' }}>
+          style={{ transform: tilt, transition }}>
           <RunwayDrawing pic={runway} pxPerDeg={k}/>
         </div>
       )}
       {fd && fd.line.length > 0 && (
         // The route ahead at the planned altitudes, on the horizon's transform like the runway.
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="fd-route"
-          style={{ transform: tilt, transition: 'transform 0.3s linear' }}>
+          style={{ transform: tilt, transition }}>
           <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
             {fd.line.map((piece, i) => {
               const points = piece.map(([x, y]) => `${(x * k).toFixed(1)},${(-y * k).toFixed(1)}`).join(' ');
@@ -188,7 +192,7 @@ const Attitude: React.FC<AttitudeProps> = ({
       )}
       {(obstacles.length > 0 || traffic.length > 0 || waypoint?.at) && (
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-scene"
-          style={{ transform: tilt, transition: 'transform 0.3s linear' }}>
+          style={{ transform: tilt, transition }}>
           <Scene k={k} scale={scale} ground={[]} obstacles={obstacles} traffic={traffic} waypoint={waypoint} layer="above"/>
         </div>
       )}
@@ -197,7 +201,7 @@ const Attitude: React.FC<AttitudeProps> = ({
         <div className="pointer-events-none absolute left-1/2 top-1 flex -translate-x-1/2 items-center gap-1 rounded bg-slate-950/55 px-1.5 py-0.5 text-cyan-200"
           style={{ fontSize: scale < 0.7 ? 9 : 11 }} data-testid="waypoint-pointer">
           <svg width={scale < 0.7 ? 12 : 16} height={scale < 0.7 ? 12 : 16} viewBox="-8 -8 16 16" aria-hidden="true"
-            style={{ transform: `rotate(${waypoint.relDeg.toFixed(0)}deg)`, transition: 'transform 0.3s linear' }}>
+            style={{ transform: `rotate(${waypoint.relDeg.toFixed(0)}deg)`, transition }}>
             <path d="M 0 -7 L 5 4 L 0 1.5 L -5 4 Z" fill="#22d3ee" stroke="#0f172a" strokeWidth={1}/>
           </svg>
           <span className="font-semibold tabular-nums">{waypoint.name} · {waypoint.nm < 10 ? waypoint.nm.toFixed(1) : Math.round(waypoint.nm)} NM</span>
@@ -210,7 +214,7 @@ const Attitude: React.FC<AttitudeProps> = ({
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="fd-bars"
           style={{
             transform: `rotate(${(fd.bankDeg - bankDeg).toFixed(1)}deg) translateY(${Math.max(-70, Math.min(70, -(fd.pathDeg - pathDeg) * k)).toFixed(1)}px)`,
-            transition: 'transform 0.3s linear',
+            transition,
           }}>
           <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
             <path d={`M ${-62 * scale} ${16 * scale} L ${-10 * scale} ${3 * scale} L ${-10 * scale} ${9 * scale} L ${-58 * scale} ${22 * scale} Z`
@@ -226,6 +230,117 @@ const Attitude: React.FC<AttitudeProps> = ({
       )}
       <span className="pointer-events-none absolute bottom-1 right-1.5 text-[9px] font-semibold uppercase tracking-wide text-white/80">GPS · no gyro</span>
     </div>
+  );
+};
+
+/** What the horizon shows from a position: worked out again for each frame drawn. */
+export interface HorizonPicture {
+  runway: RunwayPicture | null;
+  fd: FlightDirector | null;
+  ground: GroundPatch[];
+  obstacles: ObstacleSeen[];
+  traffic: TrafficSeen[];
+  waypoint: WaypointSeen | null;
+}
+
+export interface LiveFix {
+  lat: number; lon: number; altFt: number | null; trackDeg: number | null; speedKt: number | null; vsFpm?: number | null;
+}
+
+/** A frame at most this often, ms; slower when working out a frame takes long (a slow phone). */
+const FRAME_MS = 66;
+/** A new fix's difference from the prediction is blended away over this, ms ... */
+const BLEND_MS = 600;
+/** ... unless it is this far off, NM (a jump: drawn at once). */
+const BLEND_MAX_NM = 0.3;
+/** The bank and flight path ease to new values over about this, s. */
+const EASE_S = 0.35;
+
+const wrap180 = (d: number) => ((((d % 360) + 540) % 360) - 180);
+
+/**
+ * The horizon drawn smoothly: between the GPS fixes (about one a second) the aircraft is moved on by
+ * its ground speed, turn and climb, and each new fix blended in, so the ground flows by instead of
+ * jumping. `picture` is what is seen from a position; `timeScale` how much faster than the clock the
+ * fixes' world runs (the demo flight).
+ */
+export const LiveAttitude: React.FC<{
+  fix: LiveFix; turnDps: number; scale: number; timeScale?: number; picture: (f: LiveFix) => HorizonPicture;
+}> = ({ fix, turnDps, scale, timeScale = 1, picture }) => {
+  const latest = React.useRef({ turnDps, picture, timeScale });
+  latest.current = { turnDps, picture, timeScale };
+  type Correction = { lat: number; lon: number; alt: number; trk: number };
+  const base = React.useRef<{ fix: LiveFix; t: number; corr: Correction | null }>({ fix, t: 0, corr: null });
+  const shown = React.useRef<{ fix: LiveFix; bank: number; path: number } | null>(null);
+  const [frame, setFrame] = React.useState<{ fix: LiveFix; bank: number; path: number; pic: HorizonPicture } | null>(null);
+
+  React.useEffect(() => {
+    const prev = shown.current?.fix;
+    let corr: Correction | null = null;
+    if (prev) {
+      const dLat = prev.lat - fix.lat, dLon = prev.lon - fix.lon;
+      const offNm = Math.hypot(dLat * 60, dLon * 60 * Math.cos((fix.lat * Math.PI) / 180));
+      if (offNm <= BLEND_MAX_NM) {
+        corr = {
+          lat: dLat, lon: dLon,
+          alt: prev.altFt != null && fix.altFt != null ? prev.altFt - fix.altFt : 0,
+          trk: prev.trackDeg != null && fix.trackDeg != null ? wrap180(prev.trackDeg - fix.trackDeg) : 0,
+        };
+      }
+    }
+    base.current = { fix, t: performance.now(), corr };
+  }, [fix]);
+
+  React.useEffect(() => {
+    if (typeof requestAnimationFrame !== 'function') return;
+    let id = 0, last = 0, every = FRAME_MS;
+    const tick = (now: number) => {
+      id = requestAnimationFrame(tick);
+      if (now - last < every) return;
+      const dt = last ? (now - last) / 1000 : 1;
+      last = now;
+      const { turnDps: dps, picture: see, timeScale: ts } = latest.current;
+      const b = base.current;
+      const since = Math.max(0, now - b.t);
+      const p = predictFix(b.fix, dps, (Math.min(PREDICT_MAX_S * 1000, since) / 1000) * ts);
+      const k = b.corr ? Math.max(0, 1 - since / BLEND_MS) : 0;
+      const c = b.corr;
+      const f: LiveFix = c && k > 0 ? {
+        ...p, lat: p.lat + c.lat * k, lon: p.lon + c.lon * k,
+        altFt: p.altFt == null ? null : p.altFt + c.alt * k,
+        trackDeg: p.trackDeg == null ? null : (((p.trackDeg + c.trk * k) % 360) + 360) % 360,
+      } : p;
+      const ease = Math.min(1, dt / EASE_S);
+      const prev = shown.current;
+      const bank = bankFor(dps, f.speedKt), path = pathAngle(f.vsFpm, f.speedKt);
+      const next = { fix: f, bank: prev ? prev.bank + (bank - prev.bank) * ease : bank, path: prev ? prev.path + (path - prev.path) * ease : path };
+      shown.current = next;
+      const started = performance.now();
+      const pic = see(f);
+      // A frame that takes long to work out: fewer of them (at least 3 times its cost apart).
+      every = Math.max(FRAME_MS, (performance.now() - started) * 3);
+      // No new fix for a while: the picture stands still, so it's drawn only now and then.
+      if (since > PREDICT_MAX_S * 1000 + BLEND_MS) every = Math.max(every, 500);
+      setFrame({ ...next, pic });
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  // What is shown changed (a layer turned on or off, new traffic): drawn again at once, not at the next frame.
+  React.useEffect(() => {
+    const at = shown.current;
+    if (at) setFrame(fr => (fr ? { ...fr, pic: picture(at.fix) } : fr));
+  }, [picture]);
+
+  // Until the first frame (and where nothing animates): the fix as it is.
+  const now = frame ?? { fix, bank: bankFor(turnDps, fix.speedKt), path: pathAngle(fix.vsFpm, fix.speedKt), pic: picture(fix) };
+  const f = now.fix;
+  return (
+    <Attitude speedKt={fix.speedKt} altFt={f.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={f.trackDeg}
+      bankDeg={now.bank} turnDps={turnDps} pathDeg={now.path} scale={scale} live={frame != null}
+      runway={now.pic.runway} fd={now.pic.fd} ground={now.pic.ground} obstacles={now.pic.obstacles}
+      traffic={now.pic.traffic} waypoint={now.pic.waypoint}/>
   );
 };
 

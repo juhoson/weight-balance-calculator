@@ -618,6 +618,29 @@ test('in flight: fuel against the reserve, and the arrival QNH on the way down',
   expect(screen.queryByRole('status', { name: 'Set QNH' })).toBeNull();
 });
 
+test('on final: the arrival METAR wind on the runway', async () => {
+  localStorage.clear();
+  let tick: PositionCallback = () => undefined;
+  const watchPosition = jest.fn((ok: PositionCallback) => { tick = ok; return 1; });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch: jest.fn() } });
+  const withMetar = { ...trip, points: [{ role: 'ARRIVAL', airportCode: 'ESSB', alongTrackNm: 42, station: null, taf: null,
+    metar: { station: 'ESSB', raw: 'ESSB 281020Z 24008KT 9999 FEW030 05/01 Q1012', observedAt: '2026-11-28T10:20:00Z',
+      windDirTrue: 240, windVariable: false, windKt: 8, gustKt: null, qnhHpa: 1012 } }] } as unknown as RouteWeather;
+  await settled(<NavigationMode trip={withMetar} airspaces={[]} reportingPoints={[]} swedenControl={[]} bestGlideKt={73}
+    cruiseKt={110} cruiseAltFt={3500} signedIn onClose={jest.fn()}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  await waitFor(() => expect(watchPosition).toHaveBeenCalled());
+  // Runway 19 (the wind favours it): coming down the extended centreline from the north, 70 kt.
+  const at = (i: number, nm: number) => act(() => tick({ timestamp: 1_000_000 + i * 5_000,
+    coords: { latitude: 59.3544 + (nm * Math.cos(Math.PI / 18)) / 60, longitude: 17.9417 + (nm * Math.sin(Math.PI / 18)) / (60 * Math.cos((59.35 * Math.PI) / 180)),
+      altitude: (900 - i * 30) * 0.3048, speed: 36, heading: 190, accuracy: 8 } } as GeolocationPosition));
+  [3, 2.9, 2.8, 2.7].forEach((nm, i) => at(i, nm));
+  const bar = await screen.findByRole('status', { name: 'Wind on final' });
+  expect(bar).toHaveTextContent('RWY 19 · WIND 240° 8 kt');
+  expect(bar).toHaveTextContent('5 kt head · 6 kt cross from the right');
+  expect(bar).toHaveTextContent('ESSB METAR 10:20Z');
+});
+
 test('the main view: the map or the horizon, the other one in a window if wanted, and the HUD on the map', async () => {
   await open();
   fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));

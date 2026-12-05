@@ -1,4 +1,4 @@
-import { components, flightMinutes, runwayWinds, isGrass, seasonalRunways } from './wind';
+import { components, finalWind, flightMinutes, onFinal, runwayWinds, isGrass, seasonalRunways } from './wind';
 import type { Metar, Runway } from '../types/route';
 
 const metar = (dir: number | null, kt: number, gust: number | null = null): Metar => ({
@@ -56,5 +56,39 @@ describe('seasonalRunways', () => {
   it('recognises grass surface codes but not gravel', () => {
     expect(['GRASS', 'Turf', 'GRS', 'sod', 'GRE'].every(isGrass)).toBe(true);
     expect(['ASP', 'GRVL', 'GRAVEL', 'CON'].some(isGrass)).toBe(false);
+  });
+});
+
+describe('on final', () => {
+  // Runway 36: threshold at 59.5 N, the far end 1.2 NM north; field at 50 ft.
+  const rw = { start: { lat: 59.5, lon: 16.6 }, end: { lat: 59.52, lon: 16.6 }, elevationFt: 50 };
+  const at = (nmSouth: number, nmEast = 0) => ({ lat: 59.5 - nmSouth / 60, lon: 16.6 + nmEast / (60 * Math.cos((59.5 * Math.PI) / 180)) });
+  const f = { ...at(2), trackDeg: 2, altFt: 700, speedKt: 70 };
+
+  test('short of the threshold, on the centreline, along it and low', () => {
+    expect(onFinal(f, rw)).toBe(true);
+    expect(onFinal({ ...f, ...at(2, 0.4), trackDeg: 345 }, rw)).toBe(true);
+  });
+
+  test('not past it, off it, crossing it, high or slow', () => {
+    expect(onFinal({ ...f, ...at(-0.5) }, rw)).toBe(false);
+    expect(onFinal({ ...f, ...at(5) }, rw)).toBe(false);
+    expect(onFinal({ ...f, ...at(2, 1) }, rw)).toBe(false);
+    expect(onFinal({ ...f, trackDeg: 90 }, rw)).toBe(false);
+    expect(onFinal({ ...f, altFt: 3000 }, rw)).toBe(false);
+    expect(onFinal({ ...f, speedKt: 10 }, rw)).toBe(false);
+  });
+
+  test('the METAR wind on the runway: head or tail, and the crosswind with its gusts', () => {
+    const m = (windDirTrue: number | null, windKt: number | null, gustKt: number | null = null) => ({
+      station: 'ESXX', raw: '', observedAt: null, flightCategory: null, windDirTrue, windVariable: windDirTrue == null,
+      windKt, gustKt, visibilityM: null, ceilingFt: null, tempC: null, dewpointC: null, qnhHpa: null,
+    });
+    expect(finalWind(m(270, 10, 20), 0)).toMatchObject({ headKt: 0, crossKt: 10, crossFrom: 'left', gustCrossKt: 20 });
+    expect(finalWind(m(30, 10), 0)).toMatchObject({ headKt: 9, crossKt: 5, crossFrom: 'right', gustCrossKt: null });
+    expect(finalWind(m(180, 8), 0)?.headKt).toBe(-8);
+    expect(finalWind(m(null, 4), 0)).toMatchObject({ dirTrue: null, kt: 4 });
+    expect(finalWind(m(null, null), 0)).toBeNull();
+    expect(finalWind(null, 0)).toBeNull();
   });
 });

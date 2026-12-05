@@ -35,7 +35,9 @@ import { relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, traff
 import { departureClimbLabel, DEPARTURE_TURN_FT } from '../../lib/departure';
 import { useDeparturePlan } from '../../lib/useDeparturePlan';
 import Hud from './Hud';
-import Attitude, { attitudeScale } from './Attitude';
+import { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
+import { finalWind, onFinal } from '../../lib/wind';
+import { courseDeg } from '../../lib/openMeteo';
 import { nextBearing, TRACK_UP_AT, trackUpFrame } from '../../lib/trackUp';
 import { bankFor, nextTurn, pathAngle, type TurnState } from '../../lib/hud';
 import { type AirportLayout, keepLoadingLayouts } from '../../lib/airportLayout';
@@ -192,6 +194,9 @@ const AIRPLANE_SVG = '<svg viewBox="0 0 32 32" width="32" height="32"><path d="M
 const TRAIL_STEP_M = 30;
 
 const ft = (n: number) => Math.round(n).toLocaleString('en');
+/** The climb rate to the nearest 10 ft/min; under 50 either way is level. */
+const vsText = (fpm: number | null | undefined) => (fpm == null ? 'VS –'
+  : Math.abs(fpm) < 50 ? 'Level' : `${fpm > 0 ? '↑ ' : '↓ '}${ft(Math.abs(Math.round(fpm / 10) * 10))} ft/min`);
 /** "240/18": where the wind comes from (true) and its speed. */
 const windText = (w: Wind) => `${pad3(fromOf(w))}/${Math.round(speedOf(w))} kt`;
 const nmText = (n: number) => (n < 10 ? n.toFixed(1) : String(Math.round(n)));
@@ -574,14 +579,6 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const takeoffOnHorizon = React.useMemo(() => (trip && takeoff && rollStart
     ? horizonRunwayOf(trip.departure, takeoff, rollStart, depLayout)
     : null), [trip, takeoff, rollStart, depLayout]);
-  const runwayAhead = React.useMemo(() => {
-    if (!fix || fix.trackDeg == null) return null;
-    const eye = { lat: fix.lat, lon: fix.lon, altFt: fix.altFt, trackDeg: fix.trackDeg };
-    const landing = landingOnHorizon ? runwayPicture(landingOnHorizon, eye) : null;
-    if (landing) return landing;
-    const out = takeoffOnHorizon ? runwayPicture(takeoffOnHorizon, eye) : null;
-    return out && out.nm <= 3 ? out : null;
-  }, [fix, landingOnHorizon, takeoffOnHorizon]);
   // The flight director (optional, on the horizon): the route as flown, at the planned vertical path.
   const vertical = React.useMemo(() => (trip && flown.length > 1 ? verticalPlan(flown, {
     depFt: trip.departure.elevationFt ?? 0, arrFt: trip.arrival.elevationFt ?? 0, cruiseFt: cruiseAltFt,
@@ -1019,6 +1016,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const qnhDue = !!fix && !!trip && arrivalMetar?.qnhHpa != null && (fix.vsFpm ?? 0) < -300
     && distanceNm(fix.lat, fix.lon, trip.arrival.lat, trip.arrival.lon) <= QNH_NM;
   const [qnhSet, setQnhSet] = React.useState(false);
+  // On final for the planned runway: the arrival's METAR wind on it.
+  const finalTo = fix && landingOnHorizon && !directTo && onFinal(fix, landingOnHorizon) ? landingOnHorizon : null;
+  const windOnFinal = finalTo
+    ? finalWind(arrivalMetar, courseDeg(finalTo.start.lat, finalTo.start.lon, finalTo.end.lat, finalTo.end.lon)) : null;
+  const metarAgeMin = arrivalMetar?.observedAt && fix ? (fix.at - Date.parse(arrivalMetar.observedAt)) / 60_000 : null;
   // One tank at a time: switched every half hour on a flight of an hour or more.
   const [tankSwitchedAt, setTankSwitchedAt] = React.useState<number | null>(null);
   const toGoMinutes = etaAt != null && fix ? (etaAt - fix.at) / 60_000 : null;
@@ -1233,24 +1235,27 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }, [spotsShown, mapGen]);
   // The horizon's picture: the ground by what it is, obstacles, traffic and the next waypoint.
   // (Without the colours, one plain ground: the obstacles, traffic and waypoint are still drawn on it.)
-  const horizonGround = React.useMemo(() => {
-    const eye = horizonOn && groundCover ? eyeOf(fix) : null;
-    return eye && cover ? groundPicture(eye, cover, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [];
-  }, [horizonOn, groundCover, fix, cover, terrain, groundFt]);
-  const horizonObstacles = React.useMemo(() => {
-    const eye = horizonOn && showObstacle ? eyeOf(fix) : null;
-    return eye && obstaclesHere ? obstaclesSeen(eye, obstaclesHere.obstacles, OBSTACLE_MARGIN_FT) : [];
-  }, [horizonOn, showObstacle, fix, obstaclesHere]);
-  const horizonTraffic = React.useMemo(() => {
-    const eye = horizonOn && showTraffic ? eyeOf(fix) : null;
-    return eye ? trafficSeen(eye, traffic) : [];
-  }, [horizonOn, showTraffic, fix, traffic]);
-  const horizonWaypoint = React.useMemo(() => {
-    const eye = horizonOn ? eyeOf(fix) : null;
-    if (!eye || !target) return null;
-    const elevation = (target as { elevationFt?: number | null }).elevationFt;
-    return waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel);
-  }, [horizonOn, fix, target, targetLabel, terrain, groundFt]);
+  // Worked out again for each frame the horizon draws (LiveAttitude), from where the aircraft is then.
+  const horizonAt = React.useCallback((f: LiveFix): HorizonPicture => {
+    const eye = eyeOf(f as Fix);
+    const runway = (() => {
+      if (!eye) return null;
+      const landing = landingOnHorizon ? runwayPicture(landingOnHorizon, eye) : null;
+      if (landing) return landing;
+      const out = takeoffOnHorizon ? runwayPicture(takeoffOnHorizon, eye) : null;
+      return out && out.nm <= 3 ? out : null;
+    })();
+    const elevation = target ? (target as { elevationFt?: number | null }).elevationFt : null;
+    return {
+      runway,
+      fd: showFd && vertical && !directTo ? flightDirector(flown, vertical, f) : null,
+      ground: eye && groundCover && cover ? groundPicture(eye, cover, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [],
+      obstacles: eye && showObstacle && obstaclesHere ? obstaclesSeen(eye, obstaclesHere.obstacles, OBSTACLE_MARGIN_FT) : [],
+      traffic: eye && showTraffic ? trafficSeen(eye, traffic) : [],
+      waypoint: eye && target ? waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel) : null,
+    };
+  }, [landingOnHorizon, takeoffOnHorizon, showFd, vertical, directTo, flown, groundCover, cover, terrain, groundFt,
+    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel]);
   // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
   // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
   const warningKey: Record<DismissKind, string | null> = {
@@ -1499,6 +1504,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <span className={`text-xs tabular-nums ${aglClass}`} title="Height above ground, approximate: GPS altitude less the highest ground in the elevation model around here; – where it isn't known closely enough">
               AGL {aglFt == null ? '–' : `≈ ${ft(aglFt)}`}
             </span>
+            <span className="text-xs tabular-nums text-slate-300" data-testid="climb-rate"
+              title="Climb (+) or descent (−), ft/min, from the GPS altitude smoothed over the last few seconds">
+              {vsText(fix?.vsFpm)}
+            </span>
           </div>
           <div className={`${cell} ${directTo ? (diverting ? '!bg-sky-900' : '!bg-red-900') : ''}`}>
             <span className={small}>{directTo ? (diverting ? 'Divert to' : 'Direct to') : 'Next'} {targetLabel}</span>
@@ -1698,6 +1707,26 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <span className="font-bold tabular-nums">SET QNH {arrivalMetar.qnhHpa}</span>
             <span className="text-xs text-slate-300">{arrivalMetar.station} METAR{arrivalMetar.observedAt ? ` ${new Date(arrivalMetar.observedAt).toISOString().slice(11, 16)}Z` : ''}</span>
             <button type="button" className="ml-auto rounded bg-slate-600 px-2 py-0.5 text-xs font-semibold" onClick={() => setQnhSet(true)}>Set</button>
+          </div>
+        )}
+        {finalTo && windOnFinal && arrivalMetar && (
+          <div role="status" aria-label="Wind on final" data-testid="final-wind"
+            className="order-2 flex flex-wrap items-baseline gap-x-2 bg-slate-700 px-3 py-1 text-sm">
+            <span className="font-bold tabular-nums">
+              RWY {finalTo.ident} · WIND {windOnFinal.kt === 0 ? 'CALM'
+                : `${windOnFinal.dirTrue == null ? 'VRB' : `${pad3(windOnFinal.dirTrue)}°`} ${windOnFinal.kt}${windOnFinal.gustKt ? `G${windOnFinal.gustKt}` : ''} kt`}
+            </span>
+            {windOnFinal.kt > 0 && windOnFinal.dirTrue != null && (
+              <span className="tabular-nums">
+                {windOnFinal.headKt >= 0 ? `${windOnFinal.headKt} kt head` : <strong className="text-amber-300">{-windOnFinal.headKt} kt TAIL</strong>}
+                {windOnFinal.crossFrom ? ` · ${windOnFinal.crossKt}${windOnFinal.gustCrossKt && windOnFinal.gustCrossKt > windOnFinal.crossKt ? `–${windOnFinal.gustCrossKt}` : ''} kt cross from the ${windOnFinal.crossFrom}` : ' · no crosswind'}
+              </span>
+            )}
+            <span className={`text-xs ${metarAgeMin != null && metarAgeMin > 60 ? 'font-semibold text-amber-300' : 'text-slate-300'}`}
+              title="METAR wind is true; the tower gives it magnetic">
+              {arrivalMetar.station} METAR{arrivalMetar.observedAt ? ` ${new Date(arrivalMetar.observedAt).toISOString().slice(11, 16)}Z` : ''}
+              {metarAgeMin != null && metarAgeMin > 60 ? ` (${Math.round(metarAgeMin)} min old)` : ''} · °T
+            </span>
           </div>
         )}
         {terrainNow && showTerrain && (
@@ -2070,10 +2099,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         )}
         {horizonOn && fix && (() => {
           const attitude = (scale: number) => (
-            <Attitude speedKt={fix.speedKt} altFt={fix.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={fix.trackDeg}
-              bankDeg={bankFor(turnDps, fix.speedKt)} turnDps={turnDps} pathDeg={pathAngle(fix.vsFpm, fix.speedKt)} scale={scale}
-              runway={runwayAhead} fd={showFd && vertical && !directTo ? flightDirector(flown, vertical, fix) : null}
-              ground={horizonGround} obstacles={horizonObstacles} traffic={horizonTraffic} waypoint={horizonWaypoint}/>
+            <LiveAttitude fix={fix} turnDps={turnDps} scale={scale} timeScale={started === 'demo' ? DEMO_SPEEDUP : 1} picture={horizonAt}/>
           );
           return horizonMain ? (
             <>

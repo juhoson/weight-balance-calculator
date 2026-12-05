@@ -56,3 +56,25 @@ export function pathAngle(vsFpm: number | null | undefined, speedKt: number | nu
   if (vsFpm == null || !speedKt || speedKt < HUD_MIN_KT) return 0;
   return (Math.atan((vsFpm / 60) / (speedKt * 6076.12 / 3600)) * 180) / Math.PI;
 }
+
+/** Predicted no further than this past the last fix, s (the GPS stopped: the picture stops too). */
+export const PREDICT_MAX_S = 2;
+
+/**
+ * Where the aircraft is `s` seconds after a fix, if it keeps its ground speed, turn and climb: for
+ * drawing the horizon between fixes (they come about once a second) instead of in jumps.
+ */
+export function predictFix<F extends { lat: number; lon: number; altFt: number | null; trackDeg: number | null; speedKt: number | null; vsFpm?: number | null }>(
+  f: F, turnDps: number, s: number): F {
+  const altFt = f.altFt == null ? null : f.altFt + ((f.vsFpm ?? 0) * s) / 60;
+  if (f.trackDeg == null || f.speedKt == null || f.speedKt < HUD_MIN_KT || !(s > 0)) return { ...f, altFt };
+  const turned = turnDps * s;
+  // Flown on the track halfway through the turn: the chord of the arc.
+  const mid = ((f.trackDeg + turned / 2) * Math.PI) / 180, nm = (f.speedKt * s) / 3600;
+  return {
+    ...f, altFt,
+    lat: f.lat + (nm * Math.cos(mid)) / 60,
+    lon: f.lon + (nm * Math.sin(mid)) / (60 * Math.cos((f.lat * Math.PI) / 180)),
+    trackDeg: (((f.trackDeg + turned) % 360) + 360) % 360,
+  };
+}
