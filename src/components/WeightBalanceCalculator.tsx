@@ -8,6 +8,7 @@ import {clubFromUrl} from '../lib/clubLink';
 import ClubLinkBanner from './ClubLinkBanner';
 import {useAuth} from '../api/useAuth';
 import {getSeatLayout, personsOnBoard} from '../lib/seatLayout';
+import {loadLastLoad, loadOf, loadSummary, LOAD_FIELDS, onlyPilot, sameLoad, saveLastLoad} from '../lib/lastLoad';
 import {FormItem, FormLabel} from './ui/Form';
 import SafetyDisclaimer from './SafetyDisclaimer';
 import DisclaimerModal from './DisclaimerModal';
@@ -247,10 +248,12 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
     return localStorage.getItem('disclaimerAccepted') === 'true';
   });
   const [selectedAircraft, setSelectedAircraft] = React.useState<string>(() => pickAircraft(aircraftList));
+  // The last flight's people and baggage on this device: the pilot's weight at once, the rest on a tap.
+  const [lastLoad] = React.useState(loadLastLoad);
   const [inputs, setInputs] = React.useState<CalculatorInputs>(() => {
     const standardFuel = aircraftList[selectedAircraft].stations.fuel.standardLiters;
     return {
-      pilotWeight: DEFAULT_PILOT_WEIGHT,
+      pilotWeight: lastLoad && lastLoad.load.pilotWeight > 0 ? lastLoad.load.pilotWeight : DEFAULT_PILOT_WEIGHT,
       frontPassengerWeight: 0,
       rearLeftPassengerWeight: 0,
       rearRightPassengerWeight: 0,
@@ -305,6 +308,19 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
         backPassengerWeight: 0
       }));
     }
+  };
+
+  // Remembered once the pilot changes something (opening the app alone doesn't forget the last flight).
+  const startLoad = React.useRef(loadOf(inputs));
+  const seatLayoutNow = getSeatLayout(aircraftList[selectedAircraft]);
+  React.useEffect(() => {
+    const load = loadOf(inputs);
+    if (!sameLoad(load, startLoad.current)) saveLastLoad({ load, layout: seatLayoutNow });
+  }, [inputs, seatLayoutNow]);
+  const lastLoadText = lastLoad && lastLoad.layout === seatLayoutNow && onlyPilot(loadOf(inputs)) ? loadSummary(lastLoad.load) : null;
+  const useLastLoad = () => {
+    if (!lastLoad) return;
+    setInputs(prev => ({...prev, ...Object.fromEntries(LOAD_FIELDS.filter(f => f !== 'pilotWeight').map(f => [f, lastLoad.load[f]]))}));
   };
 
   const [results, setResults] = React.useState<CalculationResults | null>(null);
@@ -1207,6 +1223,11 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
 
           <Section step={2} title="People and baggage" className={onStep(1)}>
             <p className="-mt-2 text-xs text-muted-foreground">Tap a seat to enter the person&apos;s weight.</p>
+            {lastLoadText && (
+              <Button type="button" variant="outline" size="sm" onClick={useLastLoad} data-testid="last-load">
+                Same as last time: {lastLoadText}
+              </Button>
+            )}
             <SeatLayout weights={inputs} layout={getSeatLayout(aircraft)} onChange={handleWeightChange}/>
             <BaggageInputs aircraft={aircraft} inputs={inputs} onChange={handleInputChange}/>
           </Section>

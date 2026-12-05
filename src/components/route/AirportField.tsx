@@ -3,6 +3,7 @@ import { Combobox, ComboboxInput, ComboboxOption, ComboboxOptions } from '@headl
 import { Loader2, MapPin } from 'lucide-react';
 import { searchAirports } from '../../api/backend';
 import type { AirportInfo } from '../../types/route';
+import { loadRecentAirports, rememberAirport } from '../../lib/recentAirports';
 
 interface AirportFieldProps {
   label: string;
@@ -16,12 +17,14 @@ interface AirportFieldProps {
 /**
  * Type a code, name or town; the server searches all open airports. Tapped, the field empties for
  * typing (the current airport as its placeholder); the airport changes only when one is picked from
- * the list, and leaving without picking puts the current one back.
+ * the list, and leaving without picking puts the current one back. Before anything is typed, the
+ * airports picked last on this device are offered.
  */
 const AirportField: React.FC<AirportFieldProps> = ({ label, value, valueName, onChange }) => {
   const [query, setQuery] = React.useState('');
   const [results, setResults] = React.useState<AirportInfo[]>([]);
   const [loading, setLoading] = React.useState(false);
+  const [recent, setRecent] = React.useState(loadRecentAirports);
   /** Being typed in: shown empty, whatever the airport is. */
   const [editing, setEditing] = React.useState(false);
   const id = React.useId();
@@ -45,6 +48,10 @@ const AirportField: React.FC<AirportFieldProps> = ({ label, value, valueName, on
     return () => { cancelled = true; clearTimeout(timer); };
   }, [query]);
 
+  // Nothing typed yet: the recent ones (not the airport already in the field).
+  const typing = query.trim().length >= 2;
+  const offered = typing ? results : recent.filter(a => a.code !== value);
+
   return (
     <div className="space-y-1">
       <label htmlFor={id} className="text-sm font-medium">{label}</label>
@@ -53,8 +60,12 @@ const AirportField: React.FC<AirportFieldProps> = ({ label, value, valueName, on
         onChange={(code: string | null) => {
           if (!code) return;
           setEditing(false);
-          onChange(code, results.find(a => a.code === code) ?? null);
+          const picked = results.find(a => a.code === code) ?? null;
+          const known = picked ?? recent.find(a => a.code === code);
+          if (known) setRecent(rememberAirport(known));
+          onChange(code, picked);
         }}
+        immediate
         onClose={stopEditing}
       >
         <div className="relative">
@@ -75,7 +86,10 @@ const AirportField: React.FC<AirportFieldProps> = ({ label, value, valueName, on
           anchor={{ to: 'bottom start', gap: 6 }}
           className="z-50 max-h-80 w-[var(--input-width)] min-w-[16rem] overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl empty:invisible"
         >
-          {results.map(a => (
+          {!typing && offered.length > 0 && (
+            <div className="px-2 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Recent</div>
+          )}
+          {offered.map(a => (
             <ComboboxOption
               key={a.code}
               value={a.code}
