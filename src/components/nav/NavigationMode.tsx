@@ -37,6 +37,8 @@ import { useDeparturePlan } from '../../lib/useDeparturePlan';
 import Hud from './Hud';
 import { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
 import { finalWind, onFinal } from '../../lib/wind';
+import { surfaceWords } from '../../lib/runwaySurface';
+import { useGroundNear } from '../../lib/useGroundNear';
 import { courseDeg } from '../../lib/openMeteo';
 import { nextBearing, TRACK_UP_AT, trackUpFrame } from '../../lib/trackUp';
 import { bankFor, nextTurn, pathAngle, type TurnState } from '../../lib/hud';
@@ -1127,11 +1129,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     () => (fix ? terrainAlert(fix, fix.trackDeg, fix.altFt, fix.speedKt, fix.vsFpm ?? null, terrain, airfields) : null),
     [fix, terrain, airfields]);
   const fineRoute = React.useMemo(() => finely(route), [route]);
+  // Off the route line, the ground close around the aircraft (finer than the route's grid), fetched as it flies.
+  const nearGround = useGroundNear(started ? fix : null);
   const aglFt = React.useMemo(() => {
     if (fix?.altFt == null) return null;
-    const under = groundUnder(fix, offRoute(fineRoute, fix), ground, terrain);
+    const under = groundUnder(fix, offRoute(fineRoute, fix), ground, nearGround) ?? groundUnder(fix, null, null, terrain);
     return under == null ? null : Math.max(0, Math.floor((fix.altFt - under) / 50) * 50);
-  }, [fix, fineRoute, ground, terrain]);
+  }, [fix, fineRoute, ground, nearGround, terrain]);
   // Low is expected at an airfield: no colours there.
   const aglClass = aglFt == null || (fix && airfields.some(f => distanceNm(fix.lat, fix.lon, f.lat, f.lon) <= NEAR_FIELD_NM)) ? 'text-slate-300'
     : aglFt < LOW_AGL_FT ? 'font-bold text-red-400' : aglFt < CAUTION_AGL_FT ? 'font-bold text-amber-300' : 'text-slate-300';
@@ -1885,7 +1889,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                         <div><strong>{n.airport.code}</strong> <span className="text-slate-300">{n.airport.name}</span></div>
                         <div className="text-xs tabular-nums text-slate-300">
                           {nmText(n.nm)} NM · {mh != null ? `MH ${pad3(mh)}` : `${pad3(n.deg)}°T`} · {eteText(n.nm, fix?.speedKt ?? cruiseKt)}
-                          {n.runway && ` · ${n.runway.lengthFt ? `${ft(n.runway.lengthFt)} ft` : 'runway'} ${n.runway.surface.toLowerCase()}`}
+                          {n.runway && ` · ${n.runway.lengthFt ? `${ft(n.runway.lengthFt)} ft` : 'runway'}${surfaceWords(n.runway.surface) ? ` ${surfaceWords(n.runway.surface)}` : ''}`}
                           {n.airport.elevationFt != null && ` · elev ${ft(n.airport.elevationFt)} ft`}
                         </div>
                       </div>
@@ -1927,7 +1931,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                       <div><strong>{n.airport.code}</strong> <span className="text-slate-300">{n.airport.name}</span></div>
                       <div className="text-xs tabular-nums text-slate-300">
                         {nmText(n.nm)} NM · {pad3(n.deg)}° · {eteText(n.nm, fix?.speedKt ?? bestGlideKt)}
-                        {n.runway && ` · ${n.runway.lengthFt ? `${ft(n.runway.lengthFt)} ft` : 'runway'} ${n.runway.surface.toLowerCase()}`}
+                        {n.runway && ` · ${n.runway.lengthFt ? `${ft(n.runway.lengthFt)} ft` : 'runway'}${surfaceWords(n.runway.surface) ? ` ${surfaceWords(n.runway.surface)}` : ''}`}
                         {n.airport.elevationFt != null && ` · elev ${ft(n.airport.elevationFt)} ft`}
                       </div>
                     </div>

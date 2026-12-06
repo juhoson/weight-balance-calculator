@@ -6,6 +6,7 @@ import { cloudText, decodeMetar, decodeTaf, formatUtcRange, periodIsNow, summari
 import { useNow } from '../../lib/useNow';
 import { notamSource } from '../../lib/notam';
 import { cn } from '../../lib/utils';
+import { surfaceWords } from '../../lib/runwaySurface';
 import RunwayWindDiagram from './RunwayWindDiagram';
 
 const CATEGORY_STYLE: Record<FlightCategory, string> = {
@@ -126,7 +127,7 @@ const WeatherCard: React.FC<WeatherCardProps> = ({ point, airport, maxCrosswindK
               <div className="min-w-0 self-stretch">
                 <p className="flex flex-wrap items-center gap-x-1.5">
                   {crossTooHigh ? <AlertTriangle className="h-4 w-4 text-red-600"/> : <Wind className="h-4 w-4 text-muted-foreground"/>}
-                  <span>Best runway <strong>{best.runway}</strong>{best.surface ? ` (${best.surface.toLowerCase()})` : ''}:</span>
+                  <span>Best runway <strong>{best.runway}</strong>{surfaceWords(best.surface) ? ` (${surfaceWords(best.surface)})` : ''}:</span>
                   <span className="tabular-nums">
                     {best.headwindKt >= 0 ? `${best.headwindKt} kt head` : `${-best.headwindKt} kt tail`},
                     {' '}{best.crosswindKt} kt cross{best.crossFrom ? ` from the ${best.crossFrom}` : ''}

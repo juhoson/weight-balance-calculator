@@ -84,6 +84,21 @@ export async function fullScreen(on: boolean): Promise<void> {
 }
 
 /**
+ * The status bar's text against what is under it (the page draws beneath it): light text on dark
+ * colours, dark text on light. In a browser, the toolbar colour (theme-color) follows instead.
+ */
+export async function statusBarOn(background: 'dark' | 'light'): Promise<void> {
+  if (!isNative()) {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', background === 'dark' ? '#020817' : '#ffffff');
+    return;
+  }
+  try {
+    const { StatusBar, Style } = await import('@capacitor/status-bar');
+    await StatusBar.setStyle({ style: background === 'dark' ? Style.Dark : Style.Light });
+  } catch { /* not available */ }
+}
+
+/**
  * A short buzz for a warning, felt when the engine drowns the voice: the phone's warning pattern in
  * the apps, the web's vibration where the browser has it (Android); nothing on an iPad or iPhone browser.
  */

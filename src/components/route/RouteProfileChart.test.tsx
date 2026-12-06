@@ -233,3 +233,22 @@ test('the lowest height above ground is marked, and the path coloured where it i
   expect(screen.getByText('300 ft AGL')).toBeInTheDocument();
   expect(screen.getByTestId('profile-agl').querySelectorAll('path.stroke-red-600')).toHaveLength(1);
 });
+
+it('leaves out an airspace\'s name where it would print over a reported cloud\'s label (the box stays)', () => {
+  const ctr = {
+    airspace: {
+      id: 'c', name: 'VASTERAS CTR', type: 'CTR', icaoClass: 'D', activation: null, polygon: [],
+      lower: { ft: 0, datum: 'GND' as const, label: 'GND' }, upper: { ft: 2000, datum: 'MSL' as const, label: '2,000 ft MSL' },
+      frequencies: [],
+    },
+    fromNm: 0, toNm: 20, status: 'inside' as const, minFt: 0, maxFt: 2000, floorFt: 0, ceilingFt: 2000,
+  };
+  const cloud = [{ nm: 0, station: 'ESSX', elevationFt: 100, clouds: [{ cover: 'OVC' as const, baseFt: 500, type: null }] }];
+  const { unmount } = render(<RouteProfileChart legs={legs()} altitudeFt={3000} airspaces={[ctr]}/>);
+  expect(screen.getByText('VASTERAS CTR')).toBeInTheDocument();
+  unmount();
+  render(<RouteProfileChart legs={legs()} altitudeFt={3000} airspaces={[ctr]} reported={cloud}/>);
+  expect(screen.getByText('OVC005 ESSX')).toBeInTheDocument();
+  expect(screen.queryByText('VASTERAS CTR')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Airspace VASTERAS CTR' })).toBeInTheDocument();
+});

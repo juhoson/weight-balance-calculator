@@ -31,3 +31,15 @@ test('the button: auto, light, dark and round again, remembered', () => {
   fireEvent.click(button());
   expect(button()).toHaveAccessibleName(/^Colours: auto/);
 });
+
+test('the toolbar colour (the status bar in the apps) follows the colours', () => {
+  localStorage.setItem('theme', 'light');
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  document.head.appendChild(meta);
+  render(<ThemeProvider><ThemeToggle/></ThemeProvider>);
+  expect(meta.content).toBe('#ffffff');
+  fireEvent.click(screen.getByRole('button', { name: /^Colours:/ }));
+  expect(meta.content).toBe('#020817');
+  meta.remove();
+});

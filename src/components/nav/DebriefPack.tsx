@@ -5,7 +5,7 @@ import type { TrackPoint } from '../../api/backend';
 import { type BlockTimes, hhmm, localTime, utcTime } from '../../lib/blockTimes';
 import { distanceNm } from '../../lib/openMeteo';
 import { flightKml, kmlFileName } from '../../lib/kml';
-import { isNative } from '../../lib/native';
+import { isNative, statusBarOn } from '../../lib/native';
 import { printPage } from '../../lib/print';
 import { saveFile, standaloneHtml } from '../../lib/share';
 
@@ -199,6 +199,11 @@ const DebriefPack: React.FC<{
     document.addEventListener('keydown', key, true);
     return () => { document.removeEventListener('keydown', key, true); document.body.classList.remove('print-debrief'); };
   }, [onClose]);
+  // The pack is white in either colours: dark status bar text while it's open, the page's after.
+  React.useEffect(() => {
+    statusBarOn('light');
+    return () => { statusBarOn(document.documentElement.classList.contains('dark') ? 'dark' : 'light'); };
+  }, []);
   const article = React.useRef<HTMLElement>(null);
   const [shareError, setShareError] = React.useState<string | null>(null);
   const print = () => {

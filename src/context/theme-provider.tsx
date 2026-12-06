@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { isAfterSunset } from '../lib/flightWarnings';
+import { statusBarOn } from '../lib/native';
 
 /**
  * light / dark: always. auto: dark from sunset to sunrise where the flight starts (the planned
@@ -69,6 +70,7 @@ export function ThemeProvider({
     const root = window.document.documentElement;
     root.classList.remove('light', 'dark');
     root.classList.add(resolved);
+    statusBarOn(resolved);
   }, [resolved]);
 
   const value: ThemeProviderState = {

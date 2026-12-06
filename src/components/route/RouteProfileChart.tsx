@@ -114,6 +114,9 @@ type Active = { kind: 'segment'; i: number; hover?: boolean } | { kind: 'airspac
  * segment, or hover the wind strip along the top, for its weather; tap an airspace box for its
  * limits and frequency. The nav log below has the same numbers as a table.
  */
+type Rect = { x0: number; x1: number; y0: number; y1: number };
+const overlaps = (a: Rect, b: Rect) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+
 const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt, profile, airspaces = [], avoid, onLegAltitude, reported = [], arrivalFt = null, obstacles = [], terrainProfile = null, heights = [], aircraft = null, compact }) => {
   const HEIGHT = compact?.height ?? FULL_HEIGHT;
   const uid = React.useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -184,7 +187,47 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
   const activeSegment = active?.kind === 'segment' ? active.i : null;
   // Boxes that reach into the chart, widest first so narrow ones stay on top. Gliding sectors and
   // other information-only areas are left to the list: in grey they'd read as cloud.
-  const placedLabels: Array<{ x0: number; x1: number; top: number }> = [];
+  // Labels that say more than an airspace's name: reported cloud, the lowest height and obstacle tops.
+  // Placed first; a name that would print over one of them is left out (the box still shows, and a tap names it).
+  const TEXT_W = 5.5; // px per character at 9-10 px
+  const taken: Rect[] = [];
+  const cloudMarks = reported.flatMap((r, i) => {
+    const half = Math.min(5, Math.max(1.5, totalNm * 0.12));
+    const x0 = x(Math.max(0, r.nm - half)), x1 = x(Math.min(totalNm, (r.nmTo ?? r.nm) + half));
+    return r.clouds.flatMap((c, j) => {
+      if (c.baseFt == null) return [];
+      const base = r.elevationFt + c.baseFt;
+      if (base >= topFt) return [];
+      const style = REPORTED_STYLE[c.cover];
+      const label = `${c.cover}${String(Math.round(c.baseFt / 100)).padStart(3, '0')}${c.type ?? ''} ${r.station}`;
+      const yTop = y(base + style.depthFt), yBase = y(base);
+      const labelled = x1 - x0 > 40;
+      if (labelled) taken.push({ x0: x0 + 3, x1: x0 + 3 + label.length * TEXT_W, y0: yTop - 15, y1: yTop - 4 });
+      return [{ key: `r${i}-${j}`, x0, x1, yTop, yBase, style, label: labelled ? label : null }];
+    });
+  });
+  const lowestLabel = lowest ? {
+    x: Math.min(Math.max(x(lowest.nm), M.left + 34), M.left + plotW - 34),
+    y: Math.min(y(lowest.pathFt) + 22, M.top + plotH - 4),
+    text: `${(Math.floor(lowest.aglFt / 50) * 50).toLocaleString('en')} ft AGL`,
+  } : null;
+  if (lowestLabel) {
+    const w = lowestLabel.text.length * TEXT_W;
+    taken.push({ x0: lowestLabel.x - w / 2, x1: lowestLabel.x + w / 2, y0: lowestLabel.y - 10, y1: lowestLabel.y + 2 });
+  }
+  // Obstacle tops: only on the worst of a cluster (they're least clearance first), one per ~28 px, clear of the labels above.
+  const obstacleMarks = (() => {
+    const labelled: number[] = [];
+    return obstacles.filter(o => o.alongNm >= 0 && o.alongNm <= totalNm && o.topFt - o.heightFt < topFt).map(o => {
+      const ox = x(o.alongNm), warn = o.clearanceFt < OBSTACLE_MARGIN_FT, yTop = y(o.topFt);
+      const text = Math.round(o.topFt).toLocaleString('en');
+      const rect = { x0: ox - (text.length * TEXT_W) / 2, x1: ox + (text.length * TEXT_W) / 2, y0: yTop - 13, y1: yTop - 2 };
+      const label = warn && !labelled.some(lx => Math.abs(lx - ox) < 28) && !taken.some(r => overlaps(r, rect));
+      if (label) { labelled.push(ox); taken.push(rect); }
+      return { o, ox, warn, yTop, yFoot: y(o.topFt - o.heightFt), label: label ? text : null };
+    });
+  })();
+  const placedLabels: Rect[] = [...taken];
   const shownAirspaces = airspaces
     .filter(c => c.floorFt < topFt && c.ceilingFt > 0 && adviceFor(c.airspace).severity !== 'info')
     .sort((a, b) => (b.toNm - b.fromNm) - (a.toNm - a.fromNm));
@@ -292,29 +335,18 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
           {/* Reported cloud: each METAR's layers around its station, its base above the station. A METAR
               gives only the base, so the base is a firm line and the top is soft. */}
           <g aria-hidden="true" clipPath={`url(#${uid}-plot)`}>
-            {reported.flatMap((r, i) => {
-              const half = Math.min(5, Math.max(1.5, totalNm * 0.12));
-              const x0 = x(Math.max(0, r.nm - half)), x1 = x(Math.min(totalNm, (r.nmTo ?? r.nm) + half));
-              return r.clouds.filter(c => c.baseFt != null).map((c, j) => {
-                const base = r.elevationFt + (c.baseFt as number);
-                if (base >= topFt) return null;
-                const style = REPORTED_STYLE[c.cover];
-                const label = `${c.cover}${String(Math.round((c.baseFt as number) / 100)).padStart(3, '0')}${c.type ?? ''}`;
-                const yTop = y(base + style.depthFt), yBase = y(base);
-                return (
-                  <g key={`r${i}-${j}`}>
-                    <path d={cloudPath(x0, x1, yTop, Math.max(yBase, yTop + 2), 12)}
-                      filter={`url(#${uid}-puff)`} fill={`url(#${uid}-reported)`} fillOpacity={style.opacity}/>
-                    <line x1={x0 + 2} x2={x1 - 2} y1={yBase} y2={yBase} className="stroke-slate-700 dark:stroke-slate-100"
-                      strokeWidth={1.5} strokeOpacity={0.5 + style.opacity / 2} strokeLinecap="round"/>
-                    {x1 - x0 > 40 && (
-                      <text x={x0 + 3} y={yTop - 6} className="fill-foreground text-[9px] font-semibold"
-                        paintOrder="stroke" stroke="var(--background, white)" strokeWidth={3} strokeOpacity={0.7}>{label} {r.station}</text>
-                    )}
-                  </g>
-                );
-              });
-            })}
+            {cloudMarks.map(m => (
+              <g key={m.key}>
+                <path d={cloudPath(m.x0, m.x1, m.yTop, Math.max(m.yBase, m.yTop + 2), 12)}
+                  filter={`url(#${uid}-puff)`} fill={`url(#${uid}-reported)`} fillOpacity={m.style.opacity}/>
+                <line x1={m.x0 + 2} x2={m.x1 - 2} y1={m.yBase} y2={m.yBase} className="stroke-slate-700 dark:stroke-slate-100"
+                  strokeWidth={1.5} strokeOpacity={0.5 + m.style.opacity / 2} strokeLinecap="round"/>
+                {m.label && (
+                  <text x={m.x0 + 3} y={m.yTop - 6} className="fill-foreground text-[9px] font-semibold"
+                    paintOrder="stroke" stroke="var(--background, white)" strokeWidth={3} strokeOpacity={0.7}>{m.label}</text>
+                )}
+              </g>
+            ))}
           </g>
 
           {/* Airspace: floor to ceiling where the route is under its outline. */}
@@ -325,9 +357,9 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
               const label = c.airspace.name.length > 22 ? `${c.airspace.name.slice(0, 21)}…` : c.airspace.name;
               const labelW = label.length * 5.5 + 6;
               // One label per spot: skip a name that would overprint one already drawn.
-              const fits = x1 - x0 > labelW && bottom - top > 14
-                && !placedLabels.some(r => x0 < r.x1 && x0 + labelW > r.x0 && Math.abs(top - r.top) < 12);
-              if (fits) placedLabels.push({ x0, x1: x0 + labelW, top });
+              const rect = { x0, x1: x0 + labelW, y0: top + 1, y1: top + 14 };
+              const fits = x1 - x0 > labelW && bottom - top > 14 && !placedLabels.some(r => overlaps(r, rect));
+              if (fits) placedLabels.push(rect);
               return (
                 <g key={`${c.airspace.id}-${i}`} className={style}>
                   <rect x={x0} width={x1 - x0} y={top} height={Math.max(1, bottom - top)} fillOpacity={open ? 0.3 : 0.1}
@@ -346,22 +378,17 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
 
           {/* Obstacles, from their foot to their top, where they are abeam the route. */}
           <g aria-hidden="true">
-            {/* Labels only on the worst of a cluster (they're least clearance first), one per ~28 px. */}
-            {(() => { const labelled: number[] = []; return obstacles.filter(o => o.alongNm >= 0 && o.alongNm <= totalNm && o.topFt - o.heightFt < topFt).map((o, i) => {
-              const ox = x(o.alongNm), warn = o.clearanceFt < OBSTACLE_MARGIN_FT;
-              const label = warn && !labelled.some(lx => Math.abs(lx - ox) < 28);
-              if (label) labelled.push(ox);
-              const yTop = y(o.topFt), yFoot = y(o.topFt - o.heightFt);
+            {obstacleMarks.map(({ o, ox, warn, yTop, yFoot, label }, i) => {
               const cls = warn ? 'fill-red-600 stroke-red-600 dark:fill-red-400 dark:stroke-red-400' : 'fill-stone-700 stroke-stone-700 dark:fill-stone-200 dark:stroke-stone-200';
               return (
                 <g key={i} className={cls} opacity={warn ? 1 : 0.75}>
                   <title>{`${obstacleText(o)}, ${o.offNm.toFixed(1)} NM off the route`}</title>
                   <line x1={ox} x2={ox} y1={yTop} y2={Math.max(yFoot, yTop + 3)} strokeWidth={warn ? 1.5 : 1}/>
                   <path d={`M${ox},${yTop - 1}l-2.5,4h5z`} strokeWidth={0.5}/>
-                  {label && <text x={ox} y={yTop - 4} textAnchor="middle" className="stroke-none text-[9px] font-semibold">{Math.round(o.topFt).toLocaleString('en')}</text>}
+                  {label && <text x={ox} y={yTop - 4} textAnchor="middle" className="stroke-none text-[9px] font-semibold">{label}</text>}
                 </g>
               );
-            }); })()}
+            })}
           </g>
 
           {/* Freezing level */}
@@ -412,9 +439,9 @@ const RouteProfileChart: React.FC<RouteProfileChartProps> = ({ legs, altitudeFt,
             {lowest && (
               <>
                 <line x1={x(lowest.nm)} x2={x(lowest.nm)} y1={y(lowest.pathFt)} y2={y(lowest.groundFt)} className="stroke-foreground" strokeWidth={1} strokeDasharray="2 2"/>
-                <text x={Math.min(Math.max(x(lowest.nm), M.left + 34), M.left + plotW - 34)} y={Math.min(y(lowest.pathFt) + 22, M.top + plotH - 4)} textAnchor="middle"
+                <text x={lowestLabel?.x} y={lowestLabel?.y} textAnchor="middle"
                   className="fill-foreground text-[10px] font-semibold tabular-nums" paintOrder="stroke" stroke="var(--background, white)" strokeWidth={3} strokeOpacity={0.7}>
-                  {(Math.floor(lowest.aglFt / 50) * 50).toLocaleString('en')} ft AGL
+                  {lowestLabel?.text}
                 </text>
               </>
             )}
