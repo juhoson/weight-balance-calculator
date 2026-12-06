@@ -6,7 +6,7 @@ const fetchMock = jest.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (url: string) => {
-    const n = new URL(url).searchParams.get('latitude')?.split(',') ?? [].length;
+    const n = (new URL(url).searchParams.get('latitude') ?? '').split(',').length;
     return { ok: true, status: 200, json: async () => ({ elevation: Array(n).fill(30) }) };
   });
   global.fetch = fetchMock as unknown as typeof fetch;
