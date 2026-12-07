@@ -1,11 +1,12 @@
 import React from 'react';
 import AdminPage from './AdminPage';
 import ClubAircraftAdmin from './ClubAircraftAdmin';
+import UsageStatsView from './UsageStatsView';
 import type { AdminAccess } from '../../types/admin';
 
-type Tab = 'members' | 'aircraft';
+type Tab = 'members' | 'aircraft' | 'stats';
 
-/** The admin page: members, and the aircraft of the clubs the user administers. */
+/** The admin page: members, the aircraft of the clubs the user administers, and (site admins) the statistics. */
 const AdminTabs: React.FC<{ access: AdminAccess }> = ({ access }) => {
   const [tab, setTab] = React.useState<Tab>('members');
   const tabClass = (t: Tab) => 'rounded-md px-3 py-1.5 text-sm font-medium transition-colors '
@@ -17,8 +18,14 @@ const AdminTabs: React.FC<{ access: AdminAccess }> = ({ access }) => {
           onClick={() => setTab('members')}>Members</button>
         <button type="button" role="tab" aria-selected={tab === 'aircraft'} className={tabClass('aircraft')}
           onClick={() => setTab('aircraft')}>Club aircraft</button>
+        {access.siteAdmin && (
+          <button type="button" role="tab" aria-selected={tab === 'stats'} className={tabClass('stats')}
+            onClick={() => setTab('stats')}>Statistics</button>
+        )}
       </div>
-      {tab === 'members' ? <AdminPage access={access} /> : <ClubAircraftAdmin access={access} />}
+      {tab === 'members' && <AdminPage access={access} />}
+      {tab === 'aircraft' && <ClubAircraftAdmin access={access} />}
+      {tab === 'stats' && access.siteAdmin && <UsageStatsView />}
     </div>
   );
 };

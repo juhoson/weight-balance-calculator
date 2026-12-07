@@ -59,3 +59,26 @@ export interface PasswordLinkResponse {
   kind: 'RESET' | 'INVITE';
   email: string;
 }
+
+/** Usage statistics (GET /api/admin/usage; weight-balance-backend UsageDtos). Days are UTC days. */
+export type UsageEvent = 'planner' | 'calculation' | 'navigation';
+export type UsagePlatform = 'web' | 'ios' | 'android';
+
+/**
+ * people: different people (someone not signed in counts once a day: over several days, once for each
+ * day they came); uses: how many times; signedIn: of the people, those signed in (exact over any period).
+ */
+export interface UsageCount { people: number; uses: number; signedIn: number }
+
+export interface UsagePeriod {
+  days: number;
+  events: Partial<Record<UsageEvent, UsageCount>>;
+  platforms: Partial<Record<UsageEvent, Partial<Record<UsagePlatform, UsageCount>>>>;
+}
+
+export interface UsageStats {
+  today: string;
+  periods: UsagePeriod[];
+  days: Array<{ day: string; events: Partial<Record<UsageEvent, UsageCount>> }>;
+  months: Array<{ month: string; events: Partial<Record<UsageEvent, UsageCount>> }>;
+}

@@ -61,6 +61,7 @@ import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, Di
 import { loadNavSession } from '../lib/navSession';
 import {flightMinutes, MPH_TO_KT} from '../lib/wind';
 import {track} from '../lib/analytics';
+import {countUse} from '../lib/usage';
 import {lazyWithReload} from '../lib/lazyWithReload';
 import {ChevronLeft, ChevronRight, Navigation} from 'lucide-react';
 import {useTheme} from '../context/theme-provider';
@@ -204,6 +205,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   // A club's link (?club=vfk) lists just that club's aircraft.
   const [clubLink] = React.useState(() => clubFromUrl());
   React.useEffect(() => { if (clubLink) track('club-link', {club: clubLink}); }, [clubLink]);
+  React.useEffect(() => countUse('planner'), []);
   const catalog = useAircraftCatalog(clubLink);
   const authUser = useAuth().user;
   const userId = authUser?.id ?? null;
@@ -276,6 +278,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
         >,
     value: string
   ) => {
+    countUse('calculation');
     const numericValue = parseFloat(value) || 0;
     const layout = getSeatLayout(aircraftList[selectedAircraft]);
 
@@ -346,6 +349,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
 
   const handleQuickFuelSelect = (type: 'standard' | 'full') => {
     if (!selectedAircraft) return;
+    countUse('calculation');
 
     const aircraft = aircraftList[selectedAircraft];
     const fuelAmount = type === 'standard'
@@ -361,6 +365,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
 
 
   const handleInputChange = (field: keyof Omit<CalculatorInputs, 'fuelUnit'>, value: string) => {
+    countUse('calculation');
     setInputs(prev => ({
       ...prev,
       [field]: parseFloat(value) || 0
@@ -781,6 +786,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
     const meta = catalog.meta[key];
     const home = meta?.kind === 'airframe' ? meta.homeAirport : null;
     handleAircraftSelection(key);
+    countUse('calculation');
     mean(key);
     warnedOf.current = null;
     setAircraftNotice(null);

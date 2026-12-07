@@ -39,6 +39,7 @@ import { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from '
 import { finalWind, onFinal } from '../../lib/wind';
 import { surfaceWords } from '../../lib/runwaySurface';
 import { useGroundNear } from '../../lib/useGroundNear';
+import { countUse } from '../../lib/usage';
 import { courseDeg } from '../../lib/openMeteo';
 import { nextBearing, TRACK_UP_AT, trackUpFrame } from '../../lib/trackUp';
 import { bankFor, nextTurn, pathAngle, type TurnState } from '../../lib/hud';
@@ -1399,6 +1400,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     if (mode === 'gps') {
       // A flight recorded in the last half hour (the page reloaded) carries on.
       trailRef.current = loadTrack();
+      // A new flight is counted for the statistics; one carrying on after a reload isn't.
+      if (trailRef.current.length === 0) countUse('navigation');
       // The same flight carries on (its emergency track too); otherwise a new one.
       setFlightId(flightIdFor(trailRef.current.length > 0));
       blockRef.current = (trailRef.current.length ? loadBlockLog() : null) ?? newBlockLog();

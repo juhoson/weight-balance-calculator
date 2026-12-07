@@ -16,6 +16,7 @@ import type {
   InviteResponse,
   MemberView,
   PasswordLinkResponse,
+  UsageStats,
 } from '../types/admin';
 import type { AerodromeInfo, AirportInfo, NotamBulletin, AirspaceView, MapArea, NearbyAirport, PointInfo, RouteWeather, SavedRoute, SharedRoute } from '../types/route';
 import type { RouteAltitudes } from '../lib/route';
@@ -61,6 +62,11 @@ async function request<T>(path: string, init?: RequestInit, onHeaders?: (headers
     throw new ApiError(response.status, message, body);
   }
   return body as T;
+}
+
+/** Counts a use (lib/usage), signed in or not. */
+export async function postUsage(event: string, platform: string): Promise<void> {
+  await request<void>('/api/usage', { method: 'POST', body: JSON.stringify({ event, platform }) });
 }
 
 /** Standard values for a model; null when none is known or could be suggested. */
@@ -382,6 +388,11 @@ export function fetchAdminAccess(): Promise<AdminAccess> {
 }
 
 /** Members the signed-in admin manages, optionally searched and/or of one club. */
+/** Site admins: how much the planner and navigation are used. */
+export function fetchUsageStats(): Promise<UsageStats> {
+  return request<UsageStats>('/api/admin/usage');
+}
+
 export function listMembers(query?: string, clubId?: number): Promise<MemberView[]> {
   const params = new URLSearchParams();
   if (query?.trim()) params.set('q', query.trim());
