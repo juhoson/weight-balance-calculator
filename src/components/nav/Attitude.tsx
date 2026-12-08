@@ -248,13 +248,13 @@ export interface LiveFix {
 }
 
 /** A frame at most this often, ms; slower when working out a frame takes long (a slow phone). */
-const FRAME_MS = 66;
+const FRAME_MS = 40;
 /** A new fix's difference from the prediction is blended away over this, ms ... */
 const BLEND_MS = 600;
 /** ... unless it is this far off, NM (a jump: drawn at once). */
 const BLEND_MAX_NM = 0.3;
 /** The bank and flight path ease to new values over about this, s. */
-const EASE_S = 0.35;
+const EASE_S = 0.6;
 
 const wrap180 = (d: number) => ((((d % 360) + 540) % 360) - 180);
 

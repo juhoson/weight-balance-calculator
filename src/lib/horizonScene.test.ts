@@ -1,5 +1,5 @@
 import { Cover, type CoverAt } from './landcover';
-import { groundPicture, groundRings, obstaclesSeen, trafficSeen, waypointSeen } from './horizonScene';
+import { groundPicture, obstaclesSeen, trafficSeen, waypointSeen } from './horizonScene';
 import type { Obstacle } from './obstacles';
 import type { TrafficNear } from './traffic';
 
@@ -58,13 +58,28 @@ it('the next waypoint: its bearing off the track and where it is on the ground',
   expect(behind.at).toBeNull();
 });
 
-it('the ground in bands about a degree tall as seen, near and far, from low and high', () => {
+it('the ground is in squares fixed to it: a little further on, the same patches, moved a little (no flicker)', () => {
+  // Blotches of forest and fields, about 300 m across.
+  const cover: CoverAt = p => ((Math.floor(p.lat * 360) + Math.floor(p.lon * 180)) % 3 === 0 ? Cover.FOREST : Cover.FIELD);
+  const before = groundPicture(eye, cover, () => 0);
+  // 1/30 s at 4 × 110 kt: about 8 m on.
+  const after = groundPicture({ ...eye, lat: eye.lat + 0.0045 / 60 }, cover, () => 0);
+  expect(before.length).toBeGreaterThan(20);
+  // Nearly all the same squares, each only a little moved; a few near ones split or joined as they come closer.
+  const moved = (a: typeof before[0], b: typeof before[0]) => a.cover === b.cover && a.points.length === b.points.length
+    && a.points.every(([x, y], m) => Math.abs(x - b.points[m][0]) < 1 && Math.abs(y - b.points[m][1]) < 1);
+  const kept = after.filter(g => before.some(b => moved(g, b)));
+  expect(kept.length / after.length).toBeGreaterThan(0.9);
+});
+
+it('not too much to draw, low and high', () => {
+  const cover: CoverAt = p => ((Math.floor(p.lat * 720) + Math.floor(p.lon * 400)) % 2 === 0 ? Cover.FOREST : Cover.FIELD);
   for (const ft of [300, 1500, 5000]) {
-    const rings = groundRings(ft);
-    expect(rings[rings.length - 1]).toBe(11);
-    const down = rings.map(nm => (Math.atan(ft / 6076.12 / nm) * 180) / Math.PI);
-    expect(down[0]).toBeCloseTo(60, 5); // the nearest: below the bottom of the picture
-    for (let i = 0; i + 1 < down.length; i++) expect(down[i] - down[i + 1]).toBeLessThanOrEqual(1.0001);
-    expect(rings.length).toBeLessThan(80);
+    groundPicture({ ...eye, altFt: ft }, cover, () => 0);
+    const t = performance.now();
+    const patches = groundPicture({ ...eye, altFt: ft, lat: eye.lat + 0.001 }, cover, () => 0);
+    // Worked out again many times a second.
+    expect(performance.now() - t).toBeLessThan(60);
+    expect(patches.length).toBeLessThan(2500);
   }
 });
