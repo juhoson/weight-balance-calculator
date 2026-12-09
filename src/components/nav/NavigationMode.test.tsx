@@ -5,6 +5,7 @@ import {
   sendEmergencyBatch, startEmergencyTrack,
 } from '../../api/backend';
 import { useAuth } from '../../api/useAuth';
+import esowLayout from '../../lib/__fixtures__/layout-ESOW.json';
 import type { AirportInfo, AirspaceView, RouteWeather } from '../../types/route';
 
 // Leaflet draws lines in SVG only where the browser has createSVGRect, which jsdom lacks.
@@ -815,4 +816,21 @@ test('low over a lake and coming down: the ditching warning; the emergency page 
   const sheet = screen.getByRole('region', { name: 'Emergency' });
   expect(within(sheet).getByText('Ditching')).toBeInTheDocument();
   expect(within(sheet).getByText(/keep it flying as long as possible/)).toBeVisible();
+});
+
+test('taxiing at a field with its layout: the airport map only, the horizon back on the takeoff roll', async () => {
+  // ESOW's layout as kept on the device, so it's there as navigation starts.
+  localStorage.setItem('airportLayout.v1.ESOW', JSON.stringify({ at: Date.now(), layout: { ...esowLayout, available: true } }));
+  let tick: PositionCallback = () => undefined;
+  const at = (speed: number) => act(async () => tick({ timestamp: Date.now(), coords: { latitude: 59.5891, longitude: 16.6279, altitude: 6, speed: speed * 0.5144, heading: 190, accuracy: 5 } } as GeolocationPosition));
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: jest.fn((ok: PositionCallback) => { tick = ok; return 1; }), clearWatch: jest.fn() } });
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  await at(10);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Main view: horizon' })).toBeDisabled());
+  expect(screen.getByRole('button', { name: 'Main view: map' })).toHaveAttribute('aria-pressed', 'true');
+  await at(42); // between the two: still taxiing
+  expect(screen.getByRole('button', { name: 'Main view: horizon' })).toBeDisabled();
+  await at(60);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Main view: horizon' })).toBeEnabled());
 });

@@ -1006,9 +1006,18 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // The main view, the map or the horizon (once flying), and the other one in a small window if wanted;
   // with the map the main view, the HUD's tapes can be on it too.
   const { main: mainView, setMain: setMainView, inset: showInset, toggleInset, mapHud, toggleMapHud } = useViews();
-  const horizonMain = mainView === 'horizon' && !!started;
+  // Taxiing at a field whose layout is drawn: the airport map from above only, no horizon (the main view
+  // chosen comes back on the takeoff roll). Left again only past TAXI_MAX_KT + 5, so it doesn't flicker.
+  const [taxiing, setTaxiing] = React.useState(false);
+  React.useEffect(() => {
+    const kt = fix?.speedKt ?? 0;
+    const atField = !!fix && Object.values(layouts).some(l => l.features.some(f => (f.kind === 'runway' || f.kind === 'taxiway')
+      && f.points.some(p => distanceNm(fix.lat, fix.lon, p[0], p[1]) <= TAXI_FIELD_NM)));
+    setTaxiing(was => atField && (kt < TAXI_MAX_KT || (was && kt <= TAXI_MAX_KT + 5)));
+  }, [fix, layouts]);
+  const horizonMain = mainView === 'horizon' && !!started && !taxiing;
   /** The horizon is seen: the main view, or in the window over the map. */
-  const horizonOn = !!started && (horizonMain || showInset);
+  const horizonOn = !!started && !taxiing && (horizonMain || showInset);
   // What the map shows, in a menu: closed on a phone unless the pilot opened it, so it doesn't cover
   // the altitude. Over the full horizon it starts closed each time, on every screen.
   const [mapMenuOpen, toggleMapMenu] = useShown(MENU_OPEN_KEY,
@@ -2501,10 +2510,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                 {started && (
                   <div role="group" aria-label="Main view" className="flex overflow-hidden rounded-md shadow-lg">
                     {(['map', 'horizon'] as const).map(v => (
-                      <button key={v} type="button" aria-pressed={mainView === v} aria-label={`Main view: ${v}`}
-                        title={v === 'map' ? 'The map as the main view' : 'The artificial horizon as the main view'}
+                      <button key={v} type="button" aria-pressed={(taxiing ? 'map' : mainView) === v} aria-label={`Main view: ${v}`}
+                        disabled={taxiing && v === 'horizon'}
+                        title={taxiing && v === 'horizon' ? 'Taxiing: the airport map only. The horizon comes back on the takeoff roll.'
+                          : v === 'map' ? 'The map as the main view' : 'The artificial horizon as the main view'}
                         onClick={() => { if (v !== mainView) { setMainView(v); setHorizonMenuOpen(false); } }}
-                        className={`px-2 py-1.5 text-xs font-semibold ${rows ? 'min-h-[40px]' : ''} ${mainView === v ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
+                        className={`px-2 py-1.5 text-xs font-semibold disabled:opacity-40 ${rows ? 'min-h-[40px]' : ''} ${(taxiing ? 'map' : mainView) === v ? 'bg-sky-700 text-white' : 'bg-slate-900/85 text-slate-300'}`}>
                         {v === 'map' ? 'MAP' : 'AH'}
                       </button>
                     ))}
