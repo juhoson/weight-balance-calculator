@@ -1,0 +1,475 @@
+/**
+ * A taxi clearance drawn on the field: the taxiways in the order given ("A E C"), and where to (a
+ * holding point, short of a runway, or the apron), found along the field's taxiways as OpenStreetMap
+ * has them (lib/airportLayout). Only the taxiways named are used, with short unnamed links between
+ * them where the map has those. A picture to follow, not a clearance: the map can be wrong or old.
+ */
+import type { AirportLayout, LayoutFeature } from './airportLayout';
+
+export type LatLon = [number, number];
+
+export type TaxiDestination =
+  | { kind: 'runway'; runway: string }
+  | { kind: 'hold'; name: string }
+  | { kind: 'apron' };
+
+export interface TaxiClearance {
+  /** The taxiways, in order, as the field's map names them. */
+  via: string[];
+  to: TaxiDestination | null;
+  /** Words that are neither a taxiway nor a holding point here. */
+  unknown: string[];
+}
+
+export interface TaxiRoute {
+  /** From the aircraft along the taxiways to where to stop. */
+  points: LatLon[];
+  /** Which taxiway each piece is on (points[i] to points[i + 1]); null: an unnamed link or off the taxiways. */
+  refs: Array<string | null>;
+  lengthM: number;
+  /** Runways the route crosses (each needs its own clearance), in order. */
+  crosses: string[];
+  /** Where it ends, for the words: "holding point RWY 01", "W2", "the apron". */
+  endName: string;
+  /** Short of a runway with no holding position mapped there: stopped well short of it instead. */
+  holdGuessed: boolean;
+}
+
+const R = 6371000;
+const rad = (d: number) => (d * Math.PI) / 180;
+/** Metres east and north of a (flat over a field). */
+const local = (a: LatLon, b: LatLon): [number, number] => [rad(b[1] - a[1]) * R * Math.cos(rad(a[0])), rad(b[0] - a[0]) * R];
+const dist = (a: LatLon, b: LatLon) => Math.hypot(...local(a, b));
+const bearing = (a: LatLon, b: LatLon) => { const [e, n] = local(a, b); return ((Math.atan2(e, n) * 180) / Math.PI + 360) % 360; };
+
+/** A taxiway's letter as on its sign: "Taxiway C", "TWY C", "APRON TWY D" are C and D. */
+export const taxiwayName = (ref: string | null) => (ref ? ref.replace(/^(apron\s+)?(taxiway|taxibana|twy)\s+/i, '').trim().toUpperCase() : null);
+/** A holding position's name without "HP": "HP LY" is LY. */
+const holdName = (ref: string | null) => (ref ? ref.replace(/^(hp|holding\s+point)\s+/i, '').trim().toUpperCase() : null);
+
+/** The names a field's taxiways and holding positions go by, sorted as a person would (A, B, … W1, W2, … W10). */
+export function fieldNames(layout: AirportLayout): { taxiways: string[]; holds: string[]; runways: string[] } {
+  const sort = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+  const uniq = (xs: Array<string | null>) => Array.from(new Set(xs.filter((x): x is string => !!x))).sort(sort);
+  return {
+    taxiways: uniq(layout.features.filter(f => f.kind === 'taxiway').map(f => taxiwayName(f.ref))),
+    holds: uniq(layout.features.filter(f => f.kind === 'holding').map(f => holdName(f.ref))),
+    runways: uniq(layout.features.filter(f => f.kind === 'runway').flatMap(f => (f.ref ?? '').split('/').map(s => s.trim().toUpperCase()))),
+  };
+}
+
+const FILLER = new Set(['TAXI', 'VIA', 'TO', 'AND', 'THEN', 'ON', 'ONTO', 'INTO', 'OF', 'THE', 'LEFT', 'RIGHT', 'VACATE', 'CONTINUE', 'FOLLOW', 'EXPECT', 'REPORT']);
+const APRON = /\b(APRON|STAND|PARKING|GA|PLATTA|FORPLATS)\b/;
+
+/**
+ * What a clearance as written says: "A E C holding point RWY 01", "via Y, Y4 to apron", "W2 via U, W".
+ * The taxiways are the words that are the field's taxiways, in order; the destination a runway (after
+ * "RWY"/"runway", or a lone designator like 01), a holding point by name, or the apron.
+ */
+export function parseClearance(text: string, layout: AirportLayout): TaxiClearance {
+  const names = fieldNames(layout);
+  const taxiways = new Set(names.taxiways), holds = new Set(names.holds), runways = new Set(names.runways);
+  const upper = text.toUpperCase().replace(/[,;.→>]+/g, ' ').replace(/\s+/g, ' ').trim();
+  let to: TaxiDestination | null = APRON.test(upper) ? { kind: 'apron' } : null;
+  const words = upper.replace(APRON, ' ').split(' ').filter(Boolean);
+  const via: string[] = [], unknown: string[] = [];
+  let holdNext = false;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (w === 'RWY' || w === 'RUNWAY' || w === 'BANA') {
+      const rwy = words[i + 1];
+      if (rwy && /^\d{1,2}[LRC]?$/.test(rwy)) { to = { kind: 'runway', runway: rwy.padStart(2, '0') }; i++; }
+      continue;
+    }
+    if (w === 'HP' || w === 'HOLD' || w === 'HOLDING' || w === 'POINT' || w === 'SHORT') { holdNext = true; continue; }
+    if (FILLER.has(w)) continue;
+    if (/^\d{1,2}[LRC]?$/.test(w) && runways.has(w.padStart(2, '0')) && !taxiways.has(w)) { to = { kind: 'runway', runway: w.padStart(2, '0') }; continue; }
+    // A holding point by name: after "holding point", or one that isn't also a taxiway.
+    if (holds.has(w) && (holdNext || !taxiways.has(w))) { to = { kind: 'hold', name: w }; holdNext = false; continue; }
+    holdNext = false;
+    if (taxiways.has(w)) { if (via[via.length - 1] !== w) via.push(w); continue; }
+    unknown.push(w);
+  }
+  return { via, to, unknown };
+}
+
+// ---- The taxiways as a graph: the points of the map's ways, joined where ways share a point.
+
+/** `runway`: along a runway, only to get off it (just landed) onto the first taxiway named. */
+interface Edge { to: number; m: number; ref: string | null; runway?: boolean }
+interface Graph { at: LatLon[]; edges: Edge[][] }
+
+/** The graph's points at most this far apart along a taxiway, m. */
+const STEP_M = 20;
+const keyOf = (p: LatLon) => `${p[0].toFixed(7)},${p[1].toFixed(7)}`;
+
+function graphOf(layout: AirportLayout): Graph {
+  const index = new Map<string, number>();
+  const at: LatLon[] = [], edges: Edge[][] = [];
+  const node = (p: LatLon) => {
+    const k = keyOf(p);
+    let i = index.get(k);
+    if (i === undefined) { i = at.length; index.set(k, i); at.push(p); edges.push([]); }
+    return i;
+  };
+  layout.features.filter(f => (f.kind === 'taxiway' || f.kind === 'runway') && f.points.length >= 2).forEach(f => {
+    const runway = f.kind === 'runway';
+    const ref = runway ? `RWY ${f.ref ?? ''}`.trim() : taxiwayName(f.ref);
+    for (let i = 0; i + 1 < f.points.length; i++) {
+      // In pieces of at most STEP_M, so a holding point or a stop can be anywhere along a long straight.
+      const p0 = f.points[i], p1 = f.points[i + 1];
+      const steps = Math.max(1, Math.ceil(dist(p0, p1) / STEP_M));
+      let prev = node(p0);
+      for (let k = 1; k <= steps; k++) {
+        const p: LatLon = k === steps ? p1 : [p0[0] + ((p1[0] - p0[0]) * k) / steps, p0[1] + ((p1[1] - p0[1]) * k) / steps];
+        const next = node(p);
+        if (next !== prev) {
+          const m = dist(at[prev], p);
+          edges[prev].push({ to: next, m, ref, runway });
+          edges[next].push({ to: prev, m, ref, runway });
+        }
+        prev = next;
+      }
+    }
+  });
+  return { at, edges };
+}
+
+/** An unnamed link costs this many times its length: used to get from one named taxiway to the next, not as a short cut. */
+const UNNAMED_COST = 4;
+/** Getting onto the first taxiway from where the aircraft is (an apron, the runway) costs this many times the distance. */
+const JOIN_COST = 6;
+/** Joined no further than this beyond its nearest point, m. */
+const JOIN_SLACK_M = 40;
+/** Along other taxiways to get to the first one named: this many times the length (a little dearer than straight on it). */
+const LEAD_COST = 1.5;
+/** The aircraft this close to a taxiway or runway point is on it, m; from there, straight across costs this much a metre. */
+const ON_PAVED_M = 30, GRASS_COST = 40;
+
+function pointInPolygon(p: LatLon, poly: LatLon[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [yi, xi] = poly[i], [yj, xj] = poly[j];
+    if ((yi > p[0]) !== (yj > p[0]) && p[1] < ((xj - xi) * (p[0] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Nearest point on a polyline: where, and how far. */
+function nearestOn(p: LatLon, line: LatLon[]): { at: LatLon; m: number; seg: number; t: number } | null {
+  let best: { at: LatLon; m: number; seg: number; t: number } | null = null;
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = local(p, line[i]), b = local(p, line[i + 1]);
+    const d = [b[0] - a[0], b[1] - a[1]], len2 = d[0] ** 2 + d[1] ** 2;
+    const t = len2 ? Math.max(0, Math.min(1, -(a[0] * d[0] + a[1] * d[1]) / len2)) : 0;
+    const m = Math.hypot(a[0] + t * d[0], a[1] + t * d[1]);
+    if (!best || m < best.m) {
+      best = { at: [line[i][0] + (line[i + 1][0] - line[i][0]) * t, line[i][1] + (line[i + 1][1] - line[i][1]) * t], m, seg: i, t };
+    }
+  }
+  return best;
+}
+
+/** The runway with this designator at one of its ends, and that end (its threshold). */
+function runwayEnd(layout: AirportLayout, designator: string): { f: LayoutFeature; threshold: LatLon } | null {
+  for (const f of layout.features) {
+    if (f.kind !== 'runway' || f.points.length < 2 || !f.ref) continue;
+    const names = f.ref.split('/').map(s => s.trim().toUpperCase());
+    if (!names.includes(designator)) continue;
+    const first = f.points[0], last = f.points[f.points.length - 1];
+    // The threshold of 01 is the end a takeoff on 01 starts from: the runway runs ~010° from it.
+    const h = parseInt(designator, 10) * 10;
+    const along = bearing(first, last);
+    const forward = Math.abs((((along - h) % 360) + 540) % 360 - 180) <= 90;
+    return { f, threshold: forward ? first : last };
+  }
+  return null;
+}
+
+/** Stop this far short of a runway's centre line where no holding position is mapped, m (beyond half its width). */
+const HOLD_GUESS_M = 60;
+
+/**
+ * The route for a clearance from where the aircraft is: along the taxiways in order (each one entered
+ * where it meets the one before), to the destination. Null when the map can't join them up.
+ */
+export function taxiRoute(layout: AirportLayout, from: LatLon, clearance: TaxiClearance): TaxiRoute | null {
+  const g = graphOf(layout);
+  const via = clearance.via;
+  if (g.at.length === 0) return null;
+  // Layers: on the i-th taxiway of the clearance. The last layer is where it can end.
+  // Layer 0: getting onto the first taxiway named, along any (from the runway just landed on, say);
+  // layer j: on the j-th taxiway named. Without any named, one layer: any taxiway.
+  const layers = via.length ? via.length + 1 : 1;
+  const n = g.at.length;
+  const cost = new Float64Array(n * layers).fill(Infinity);
+  const prev = new Int32Array(n * layers).fill(-1);
+  const allowed = (ref: string | null, layer: number) => ref == null || via.length === 0 || layer === 0 || ref === via[layer - 1];
+  const usable = (e: Edge, layer: number) => (e.runway ? layer === 0 && via.length > 0 : allowed(e.ref, layer));
+  // Start: onto any point of the first taxiway (or any taxiway with none named), the nearer the better.
+  const startOn = (i: number) => via.length === 0 || g.edges[i].some(e => e.ref === via[0]);
+  const queue: Array<[number, number]> = [];
+  // Onto the first taxiway where it is nearest (or a little either side of there), straight from where
+  // the aircraft is; or onto whichever taxiway is nearest, to follow it to the first one named.
+  const near = (ok: (i: number) => boolean) => {
+    let d = Infinity;
+    for (let i = 0; i < n; i++) if (ok(i)) d = Math.min(d, dist(from, g.at[i]));
+    return d;
+  };
+  const start = (ok: (i: number) => boolean, layer: number) => {
+    const d0 = near(ok);
+    for (let i = 0; i < n; i++) {
+      if (!ok(i) || dist(from, g.at[i]) > d0 + JOIN_SLACK_M) continue;
+      const s0 = layer * n + i, d = dist(from, g.at[i]);
+      // Already on the paved ways: more than a few metres straight off them is across the grass.
+      cost[s0] = onPaved && d > ON_PAVED_M ? ON_PAVED_M * JOIN_COST + (d - ON_PAVED_M) * GRASS_COST : d * JOIN_COST;
+      queue.push([cost[s0], s0]);
+    }
+  };
+  const onPaved = near(() => true) <= ON_PAVED_M;
+  start(startOn, via.length ? 1 : 0);
+  if (via.length) start(() => true, 0);
+  if (queue.length === 0) return null;
+  // Dijkstra, with a binary heap of [cost, state].
+  const done = new Uint8Array(n * layers);
+  const heap: Array<[number, number]> = [];
+  const push = (item: [number, number]) => {
+    heap.push(item);
+    for (let k = heap.length - 1; k > 0;) {
+      const up = (k - 1) >> 1;
+      if (heap[up][0] <= heap[k][0]) break;
+      [heap[up], heap[k]] = [heap[k], heap[up]];
+      k = up;
+    }
+  };
+  const pop = () => {
+    const top = heap[0], end = heap.pop() as [number, number];
+    if (heap.length) {
+      heap[0] = end;
+      for (let k = 0; ;) {
+        const l = 2 * k + 1, r = l + 1;
+        let m = k;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === k) break;
+        [heap[m], heap[k]] = [heap[k], heap[m]];
+        k = m;
+      }
+    }
+    return { c: top[0], s: top[1] };
+  };
+  queue.forEach(push);
+  while (heap.length) {
+    const { c, s } = pop();
+    if (done[s] || c > cost[s]) continue;
+    done[s] = 1;
+    const i = s % n, layer = Math.floor(s / n);
+    const relax = (t: number, add: number) => {
+      if (c + add < cost[t]) { cost[t] = c + add; prev[t] = s; push([cost[t], t]); }
+    };
+    for (const e of g.edges[i]) {
+      if (usable(e, layer)) relax(layer * n + e.to, e.m * (layer === 0 && via.length ? LEAD_COST : e.ref == null ? UNNAMED_COST : 1));
+    }
+    // On to the next taxiway where this point is on it.
+    if (layer + 1 < layers && g.edges[i].some(e => e.ref === via[layer])) relax((layer + 1) * n + i, 0);
+  }
+
+  // Where to end: a cost for each point of the last layer, the cheapest reached wins.
+  const last = (layers - 1) * n;
+  const reachable = (i: number) => Number.isFinite(cost[last + i]) && (via.length === 0 || g.edges[i].some(e => e.ref === via[via.length - 1]));
+  let end = -1, endName = 'the end of ' + (via[via.length - 1] ?? 'the taxiway');
+  let stopAt: LatLon | null = null, holdGuessed = false;
+  const pick = (score: (i: number) => number) => {
+    let best = -1, bestScore = Infinity;
+    for (let i = 0; i < n; i++) {
+      if (!reachable(i)) continue;
+      const v = score(i);
+      if (v < bestScore) { bestScore = v; best = i; }
+    }
+    return best;
+  };
+  const to = clearance.to;
+  const holdings = layout.features.filter(f => f.kind === 'holding' && f.points.length > 0);
+  const holdAt = (f: LayoutFeature): LatLon => (f.points.length === 1 ? f.points[0]
+    : [f.points.reduce((s, p) => s + p[0], 0) / f.points.length, f.points.reduce((s, p) => s + p[1], 0) / f.points.length]);
+  if (to?.kind === 'hold') {
+    const h = holdings.find(f => holdName(f.ref) === to.name);
+    if (!h) return null;
+    const p = holdAt(h);
+    end = pick(i => cost[last + i] * 0.05 + dist(g.at[i], p) * 10);
+    stopAt = p;
+    endName = `holding point ${to.name}`;
+  } else if (to?.kind === 'runway') {
+    const rwy = runwayEnd(layout, to.runway);
+    if (!rwy) return null;
+    // Where the last taxiway reaches the runway, the one nearest its threshold.
+    const toRunway = (i: number) => nearestOn(g.at[i], rwy.f.points)?.m ?? Infinity;
+    end = pick(i => (toRunway(i) < (rwy.f.widthM ?? 30) / 2 + 15 ? 0 : 1e6 + toRunway(i) * 100) + dist(g.at[i], rwy.threshold) + cost[last + i] * 0.05);
+    endName = `holding point RWY ${to.runway}`;
+  } else if (to?.kind === 'apron') {
+    const aprons = layout.features.filter(f => f.kind === 'apron' && f.points.length >= 3);
+    const toApron = (p: LatLon) => Math.min(...aprons.map(a => (pointInPolygon(p, a.points) ? 0 : nearestOn(p, a.points)?.m ?? Infinity)));
+    if (aprons.length === 0) return null;
+    end = pick(i => cost[last + i] + toApron(g.at[i]) * 20);
+    endName = 'the apron';
+  } else {
+    end = pick(i => -cost[last + i]);
+  }
+  if (end < 0) return null;
+
+  // Back along the way it was reached.
+  const nodes: number[] = [], layerOf: number[] = [];
+  for (let s = last + end; s >= 0; s = prev[s]) {
+    const i = s % n;
+    if (nodes[0] !== i) { nodes.unshift(i); layerOf.unshift(Math.floor(s / n)); }
+  }
+  let points: LatLon[] = [from, ...nodes.map(i => g.at[i])];
+  let refs: Array<string | null> = [null];
+  for (let k = 0; k + 1 < nodes.length; k++) {
+    const e = g.edges[nodes[k]].find(x => x.to === nodes[k + 1] && usable(x, layerOf[k + 1]))
+      ?? g.edges[nodes[k]].find(x => x.to === nodes[k + 1]);
+    refs.push(e?.ref ?? null);
+  }
+
+  // Stopping short: at the named holding point, or the one mapped on the way in to the runway, or well short of it.
+  let cutM: number | null = null;
+  const total = points.slice(1).reduce((t, p, k) => t + dist(points[k], p), 0);
+  /** Metres along the route to its nearest point to p, looking only at its last `withinM`. */
+  const alongTo = (p: LatLon, withinM: number) => {
+    let best: { m: number; along: number } | null = null, before = 0;
+    for (let k = 0; k + 1 < points.length; k++) {
+      const seg = dist(points[k], points[k + 1]);
+      if (before + seg >= total - withinM) {
+        const near = nearestOn(p, [points[k], points[k + 1]]);
+        if (near && (!best || near.m < best.m)) best = { m: near.m, along: before + near.t * seg };
+      }
+      before += seg;
+    }
+    return best;
+  };
+  if (to?.kind === 'runway') {
+    const rwy = runwayEnd(layout, to.runway) as { f: LayoutFeature; threshold: LatLon };
+    const mapped = holdings.map(h => alongTo(holdAt(h), 250)).filter((x): x is { m: number; along: number } => !!x && x.m < 25)
+      .sort((a, b) => b.along - a.along)[0];
+    if (mapped) cutM = mapped.along;
+    else {
+      holdGuessed = true;
+      cutM = Math.max(0, total - ((rwy.f.widthM ?? 30) / 2 + HOLD_GUESS_M));
+    }
+  } else if (stopAt) {
+    const near = alongTo(stopAt, 400);
+    if (near) cutM = near.along;
+  }
+  if (cutM != null) ({ points, refs } = cutAt(points, refs, cutM));
+  // A named holding point just past the last point of the graph: on to it.
+  if (to?.kind === 'hold' && stopAt && dist(points[points.length - 1], stopAt) <= STEP_M) {
+    points = [...points, stopAt];
+    refs = [...refs, refs[refs.length - 1] ?? null];
+  }
+  // Crossing a runway: off it on one side, then off it on the other (the points on it, rolling along
+  // it after landing say, left out; so is anywhere beyond its ends).
+  const crossed: string[] = [];
+  const runways = layout.features.filter(f => f.kind === 'runway' && f.points.length >= 2);
+  const sideOf = (r: LayoutFeature, p: LatLon): -1 | 0 | 1 => {
+    const near = nearestOn(p, r.points);
+    if (!near || near.m <= (r.widthM ?? 30) / 2 + 5) return 0;
+    const a = r.points[near.seg], b = r.points[near.seg + 1];
+    // Beyond an end: neither side.
+    if ((near.seg === 0 && near.t <= 0) || (near.seg === r.points.length - 2 && near.t >= 1)) return 0;
+    const [bx, by] = local(a, b), [px, py] = local(a, p);
+    return bx * py - by * px > 0 ? 1 : -1;
+  };
+  for (const r of runways) {
+    let side: -1 | 0 | 1 = 0;
+    for (let k = 0; k < points.length; k++) {
+      // Densely enough that a turn round the runway's end isn't missed.
+      const steps = k === 0 ? 1 : Math.max(1, Math.ceil(dist(points[k - 1], points[k]) / 10));
+      for (let q = 1; q <= steps; q++) {
+        const p: LatLon = k === 0 ? points[0] : [points[k - 1][0] + ((points[k][0] - points[k - 1][0]) * q) / steps, points[k - 1][1] + ((points[k][1] - points[k - 1][1]) * q) / steps];
+        const now = sideOf(r, p);
+        if (now !== 0 && side !== 0 && now !== side && r.ref) crossed.push(r.ref);
+        if (now !== 0) side = now;
+      }
+    }
+  }
+  const lengthM = points.slice(1).reduce((s, p, k) => s + dist(points[k], p), 0);
+  return { points, refs, lengthM, crosses: crossed, endName, holdGuessed };
+}
+
+/** The route up to this far along it. */
+function cutAt(points: LatLon[], refs: Array<string | null>, m: number): { points: LatLon[]; refs: Array<string | null> } {
+  let left = m;
+  for (let k = 0; k + 1 < points.length; k++) {
+    const seg = dist(points[k], points[k + 1]);
+    if (left <= seg) {
+      const t = seg ? left / seg : 0;
+      const at: LatLon = [points[k][0] + (points[k + 1][0] - points[k][0]) * t, points[k][1] + (points[k + 1][1] - points[k][1]) * t];
+      return { points: [...points.slice(0, k + 1), at], refs: refs.slice(0, k + 1) };
+    }
+    left -= seg;
+  }
+  return { points, refs };
+}
+
+export interface TaxiProgress {
+  /** Metres along the route to the aircraft's nearest point on it, and how far off it is. */
+  alongM: number;
+  offM: number;
+  toGoM: number;
+  /** The next turn onto another taxiway: which, which way, how far. Null on the last one. */
+  next: { ref: string; turn: 'left' | 'right' | 'straight'; inM: number } | null;
+}
+
+/** Where the aircraft is along the route, and what comes next. */
+export function taxiProgress(route: TaxiRoute, at: LatLon): TaxiProgress {
+  const near = nearestOn(at, route.points);
+  let alongM = 0;
+  for (let k = 0; near && k < near.seg; k++) alongM += dist(route.points[k], route.points[k + 1]);
+  if (near) alongM += dist(route.points[near.seg], near.at);
+  const seg = near?.seg ?? 0;
+  let next: TaxiProgress['next'] = null;
+  let inM = near ? dist(near.at, route.points[seg + 1] ?? near.at) : 0;
+  const here = route.refs[seg] ?? null;
+  for (let k = seg + 1; k < route.refs.length; k++) {
+    const ref = route.refs[k];
+    if (ref && ref !== here) {
+      const a = route.points[Math.max(0, k - 1)], b = route.points[k], c = route.points[k + 1];
+      const d = ((((bearing(b, c) - bearing(a, b)) % 360) + 540) % 360) - 180;
+      next = { ref, turn: Math.abs(d) < 25 ? 'straight' : d > 0 ? 'right' : 'left', inM };
+      break;
+    }
+    inM += dist(route.points[k], route.points[k + 1]);
+  }
+  return { alongM, offM: near?.m ?? 0, toGoM: Math.max(0, route.lengthM - alongM), next };
+}
+
+/**
+ * The route as seen from the cockpit on the ground, in the horizon's degrees (right of the track,
+ * above the horizontal): from the eye `eyeFt` above the ground, the parts ahead, in pieces where it
+ * goes out of the picture. Out to `farM`.
+ */
+export function taxiSeen(route: TaxiRoute, eye: { lat: number; lon: number; trackDeg: number }, eyeFt = 7, farM = 1500): Array<Array<[number, number]>> {
+  const h = eyeFt * 0.3048;
+  const from: LatLon = [eye.lat, eye.lon];
+  const pieces: Array<Array<[number, number]>> = [];
+  let piece: Array<[number, number]> = [];
+  const see = (p: LatLon) => {
+    const [e, n] = local(from, p);
+    const d = Math.hypot(e, n);
+    const off = ((((Math.atan2(e, n) * 180) / Math.PI - eye.trackDeg) % 360) + 540) % 360 - 180;
+    if (d < 3 || d > farM || Math.abs(off) > 70) return null;
+    return [off, -(Math.atan2(h, d) * 180) / Math.PI] as [number, number];
+  };
+  for (let k = 0; k + 1 < route.points.length; k++) {
+    const a = route.points[k], b = route.points[k + 1];
+    const steps = Math.max(1, Math.ceil(dist(a, b) / 8));
+    for (let s = k === 0 ? 0 : 1; s <= steps; s++) {
+      const p: LatLon = [a[0] + ((b[0] - a[0]) * s) / steps, a[1] + ((b[1] - a[1]) * s) / steps];
+      const v = see(p);
+      if (v) piece.push(v);
+      else if (piece.length) { if (piece.length > 1) pieces.push(piece); piece = []; }
+    }
+  }
+  if (piece.length > 1) pieces.push(piece);
+  return pieces;
+}

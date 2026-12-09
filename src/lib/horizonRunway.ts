@@ -45,6 +45,8 @@ export const RUNWAY_SHOWN_NM = 10;
 const MAX_OFF_TRACK_DEG = 75;
 /** The eye above the runway when on it (GPS altitude at the field's elevation). */
 const EYE_ABOVE_GROUND_M = 2;
+/** On the runway, it's drawn from at least this far ahead of the eye, m (over the nose). */
+const NOSE_M = 6;
 /** The extended centreline's length, NM. */
 const APPROACH_NM = 3;
 
@@ -107,7 +109,10 @@ export function runwayPicture(
   // On the runway (taking off, or rolling out): only the part ahead is drawn.
   const eyeAlong = -(tE * ux + tN * uy), eyeAcross = -(tE * vx + tN * vy);
   const onIt = Math.abs(eyeAcross) < half + 60 && eyeAlong > -60;
-  const from = onIt ? Math.max(0, eyeAlong + 40) : 0;
+  // From just ahead of the nose, as the pilot sees it lined up: the runway fills the view's bottom
+  // (only as near as keeps its edges in the picture).
+  const nose = Math.min(40, Math.max(NOSE_M, (half + Math.abs(eyeAcross)) / Math.tan(rad(MAX_OFF_TRACK_DEG - 5))));
+  const from = onIt ? Math.max(0, eyeAlong + nose) : 0;
   if (from >= lengthM - 50) return null;
   const steps = 16;
   const edge = (across: number, from: number, to: number) =>

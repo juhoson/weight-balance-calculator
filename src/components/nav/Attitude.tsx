@@ -25,6 +25,8 @@ interface AttitudeProps {
   obstacles?: ObstacleSeen[];
   traffic?: TrafficSeen[];
   waypoint?: WaypointSeen | null;
+  /** The taxi route ahead, as seen from the cockpit on the ground. */
+  taxi?: Array<Array<[number, number]>>;
   /** Redrawn many times a second (LiveAttitude): no easing, it would lag behind. */
   live?: boolean;
 }
@@ -144,7 +146,7 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
  */
 const Attitude: React.FC<AttitudeProps> = ({
   speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null,
-  ground = [], obstacles = [], traffic = [], waypoint = null, live = false,
+  ground = [], obstacles = [], traffic = [], waypoint = null, taxi = [], live = false,
 }) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
@@ -171,6 +173,23 @@ const Attitude: React.FC<AttitudeProps> = ({
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-runway"
           style={{ transform: tilt, transition }}>
           <RunwayDrawing pic={runway} pxPerDeg={k}/>
+        </div>
+      )}
+      {taxi.length > 0 && (
+        // The taxi route along the ground ahead, on the horizon's transform.
+        <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="taxi-route"
+          style={{ transform: tilt, transition }}>
+          <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
+            {taxi.map((piece, i) => {
+              const points = piece.map(([x, y]) => `${(x * k).toFixed(1)},${(-y * k).toFixed(1)}`).join(' ');
+              return (
+                <g key={i}>
+                  <polyline points={points} fill="none" stroke="#3b0764" strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" opacity={0.7}/>
+                  <polyline points={points} fill="none" stroke="#e879f9" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round"/>
+                </g>
+              );
+            })}
+          </svg>
         </div>
       )}
       {fd && fd.line.length > 0 && (
@@ -241,6 +260,7 @@ export interface HorizonPicture {
   obstacles: ObstacleSeen[];
   traffic: TrafficSeen[];
   waypoint: WaypointSeen | null;
+  taxi?: Array<Array<[number, number]>>;
 }
 
 export interface LiveFix {
@@ -340,7 +360,7 @@ export const LiveAttitude: React.FC<{
     <Attitude speedKt={fix.speedKt} altFt={f.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={f.trackDeg}
       bankDeg={now.bank} turnDps={turnDps} pathDeg={now.path} scale={scale} live={frame != null}
       runway={now.pic.runway} fd={now.pic.fd} ground={now.pic.ground} obstacles={now.pic.obstacles}
-      traffic={now.pic.traffic} waypoint={now.pic.waypoint}/>
+      traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi}/>
   );
 };
 

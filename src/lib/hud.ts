@@ -57,6 +57,8 @@ export function pathAngle(vsFpm: number | null | undefined, speedKt: number | nu
   return (Math.atan((vsFpm / 60) / (speedKt * 6076.12 / 3600)) * 180) / Math.PI;
 }
 
+/** Moved on between fixes from this ground speed, kt. */
+const PREDICT_MIN_KT = 4;
 /** Predicted no further than this past the last fix, s (the GPS stopped: the picture stops too). */
 export const PREDICT_MAX_S = 2;
 
@@ -67,8 +69,10 @@ export const PREDICT_MAX_S = 2;
 export function predictFix<F extends { lat: number; lon: number; altFt: number | null; trackDeg: number | null; speedKt: number | null; vsFpm?: number | null }>(
   f: F, turnDps: number, s: number): F {
   const altFt = f.altFt == null ? null : f.altFt + ((f.vsFpm ?? 0) * s) / 60;
-  if (f.trackDeg == null || f.speedKt == null || f.speedKt < HUD_MIN_KT || !(s > 0)) return { ...f, altFt };
-  const turned = turnDps * s;
+  // Moved on from taxiing speed up (the horizon's taxi route flows by too); below it the track is noise.
+  if (f.trackDeg == null || f.speedKt == null || f.speedKt < PREDICT_MIN_KT || !(s > 0)) return { ...f, altFt };
+  // Taxiing: straight on (the turn rate is the GPS's noise there).
+  const turned = f.speedKt < HUD_MIN_KT ? 0 : turnDps * s;
   // Flown on the track halfway through the turn: the chord of the arc.
   const mid = ((f.trackDeg + turned / 2) * Math.PI) / 180, nm = (f.speedKt * s) / 3600;
   return {

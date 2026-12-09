@@ -40,8 +40,11 @@ describe('predictFix', () => {
     expect(predictFix(f, -3, 2).trackDeg).toBeCloseTo(354, 6);
   });
 
-  test('standing still or without a track: only the altitude moves', () => {
-    expect(predictFix({ ...f, speedKt: 10 }, 3, 1)).toMatchObject({ lat: f.lat, lon: f.lon, trackDeg: 0 });
+  test('standing still or without a track: only the altitude moves; taxiing: straight on, no turn', () => {
+    expect(predictFix({ ...f, speedKt: 2 }, 3, 1)).toMatchObject({ lat: f.lat, lon: f.lon, trackDeg: 0 });
+    const taxiing = predictFix({ ...f, speedKt: 10 }, 3, 1);
+    expect(taxiing.trackDeg).toBe(0);
+    expect((taxiing.lat - f.lat) * 60 * 1852).toBeCloseTo(10 * 1852 / 3600, 1);
     expect(predictFix({ ...f, trackDeg: null }, 3, 1)).toMatchObject({ lat: f.lat, lon: f.lon });
     expect(predictFix(f, 0, 0)).toEqual(f);
   });

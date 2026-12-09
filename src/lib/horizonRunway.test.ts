@@ -45,11 +45,12 @@ it('lined up for takeoff, the runway runs ahead to the horizon from just below t
   // A few metres up: everything ahead is just below the horizon, the far end nearly on it.
   expect(pic!.outline[16][1]).toBeLessThan(0);
   expect(pic!.outline[16][1]).toBeGreaterThan(-0.2);
-  // The threshold and its numbers are behind: only the runway ahead, without the extended centreline.
+  // On the threshold: its numbers painted just ahead; no label, no extended centreline.
   expect(pic!.threshold).toBeNull();
-  expect(pic!.numbers).toBeNull();
+  expect(pic!.numbers).not.toBeNull();
   expect(pic!.approach).toEqual([]);
-  expect(Math.abs(pic!.outline[0][0])).toBeLessThan(45);
+  // Its near corners wide out to the sides, as from the cockpit (inside the picture's 75 degrees).
+  expect(Math.abs(pic!.outline[0][0])).toBeLessThan(75);
   // Facing away from it (taking off the other way): not drawn.
   expect(runwayPicture(rwy, { ...rwy.end, altFt: 100, trackDeg: 0 })).toBeNull();
 });
@@ -70,4 +71,13 @@ it('builds the runway from the layout\'s far end, else the runway data\'s, else 
   const bare = { ...field, runways: [{ ...field.runways[0], heLat: null, heLon: null }] };
   const r = horizonRunwayOf(bare, end, thr, null);
   expect(runwayAxis(r).lengthM).toBeCloseTo(8000 * 0.3048, 0);
+});
+
+it('lined up on the runway: drawn from just ahead of the nose, filling the bottom of the view', () => {
+  const pic = runwayPicture(rwy, { ...start, altFt: 100, trackDeg: 0 })!;
+  const ys = pic.outline.map(([, y]) => y);
+  // Its near corners a few metres ahead from a 2 m eye: well below the horizon (from 40 m ahead it was under 3 degrees).
+  expect(Math.min(...ys)).toBeLessThan(-6);
+  expect(pic.outline.every(([x]) => Math.abs(x) < 75)).toBe(true);
+  expect(pic.numbers).not.toBeNull();
 });

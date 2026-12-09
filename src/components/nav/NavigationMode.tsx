@@ -1,7 +1,7 @@
 import React from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Timer, TriangleAlert, VolumeX, X } from 'lucide-react';
+import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Signpost, Timer, TriangleAlert, VolumeX, X } from 'lucide-react';
 import {
   acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, ApiError, BASEMAP_TILE_URL, endEmergencyTrack, fetchAirportsAlong,
   fetchAirspacesAlong, fetchMapArea, fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, sendEmergencyBatch, startEmergencyTrack,
@@ -19,6 +19,8 @@ import { useAuth } from '../../api/useAuth';
 import { fixesAiracText, fixesIn, fixesNear, fixesOutOfDate } from '../../lib/swedenFixes';
 import { directRoute, type DtoPoint } from '../../lib/directTo';
 import DirectToSearch from './DirectToSearch';
+import TaxiClearance from './TaxiClearance';
+import { taxiProgress, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
 import { NAVAIDS, navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
 import { useEmergencyTrack, useVoiceWarnings } from '../../lib/settings';
@@ -172,6 +174,13 @@ const TERRAIN_ROUTE_NM = 6;
 const TERRAIN_AROUND_NM = 10;
 /** The obstacles drawn: this far either side of the route. */
 const OBSTACLE_RANGE_NM = 10;
+/** Slower than this, kt, on the ground: a taxi clearance can be shown; faster (taking off), it goes. */
+const TAXI_MAX_KT = 40;
+/** The demo taxies at this, kt. */
+const DEMO_TAXI_KT = 12;
+/** A field's layout this close, NM: the one being taxied on. */
+const TAXI_FIELD_NM = 1.5;
+const metres = (v: number) => (v < 1000 ? `${Math.round(v / 10) * 10} m` : `${(v / 1000).toFixed(1)} km`);
 type Vrp = { name: string; lat: number; lon: number; compulsory: boolean };
 
 /** Every visual reporting point near the route: the map area around it, asked in parts the server allows (5° × 10°). */
@@ -412,7 +421,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const [fix, setFix] = React.useState<Fix | null>(null);
   const [gpsError, setGpsError] = React.useState<string | null>(null);
   const [follow, setFollow] = React.useState(true);
-  const [sheet, setSheet] = React.useState<null | 'freq' | 'divert' | 'emergency' | 'end' | 'dto'>(null);
+  const [sheet, setSheet] = React.useState<null | 'freq' | 'divert' | 'emergency' | 'end' | 'dto' | 'taxi'>(null);
+  /** A taxi clearance shown on the field's map and the horizon: as written, and its route. */
+  const [taxi, setTaxi] = React.useState<{ code: string; text: string; route: TaxiRoute } | null>(null);
+  const taxiRef = React.useRef(taxi);
+  taxiRef.current = taxi;
   const [directTo, setDirectTo] = React.useState<AirportInfo | null>(null);
   /** The Direct-to was chosen under Divert (a diversion, at cruise), not EMERGENCY (at best glide). */
   const [diverting, setDiverting] = React.useState(false);
@@ -543,6 +556,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     };
     let st = demoStart(plan);
     let last = Date.now();
+    // Stopped after landing with a taxi route shown: taxied along it, slowing to a stop at its end.
+    let taxiOf: TaxiRoute | null = null, taxiM = 0, taxiKt = 0, taxiTrk: number | null = null;
     const tick = () => {
       if (pathOf !== navRouteRef.current) {
         // Another way in, or a direct-to (or back from one): on along the new route from where it is.
@@ -555,9 +570,20 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       }
       const now = Date.now();
       const dtMs = (now - last) * demoSpeedRef.current;
-      st = demoStep(st, dtMs / 1000, plan);
       last = now;
       demoClock.current = { real: now, demo: demoClock.current.demo + dtMs };
+      const taxiing = taxiRef.current?.route ?? null;
+      if (st.phase === 'landed' && st.kt === 0 && taxiing) {
+        if (taxiing !== taxiOf) { taxiOf = taxiing; taxiM = 0; taxiKt = 0; }
+        const left = taxiing.lengthM - taxiM;
+        taxiKt = Math.max(0, Math.min(DEMO_TAXI_KT, taxiKt + 2 * (dtMs / 1000), left / 4));
+        taxiM = Math.min(taxiing.lengthM, taxiM + taxiKt * (1852 / 3600) * (dtMs / 1000));
+        const p = positionAlong(taxiing.points.map(([lat, lon]) => ({ lat, lon })), taxiM / 1852);
+        if (taxiKt > 1) taxiTrk = p.trackDeg;
+        setFix({ lat: p.lat, lon: p.lon, speedKt: Math.round(taxiKt), trackDeg: taxiTrk, altFt: plan.arrFt, accuracyM: 5, at: now, vsFpm: 0 });
+        return;
+      }
+      st = demoStep(st, dtMs / 1000, plan);
       const p = positionAlong(path, st.nm);
       setFix({ lat: p.lat, lon: p.lon, speedKt: Math.round(st.kt), trackDeg: p.trackDeg, altFt: st.altFt, accuracyM: 5, at: now, vsFpm: st.vsFpm });
     };
@@ -598,6 +624,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   /** The last leg and the way in to the runway: drawn by itself, as it changes with the runway. */
   const arrivalLayer = React.useRef(L.layerGroup());
   const dtoLayer = React.useRef(L.layerGroup());
+  const taxiLayer = React.useRef(L.layerGroup());
   /** After a go-around: the circuit to fly round again. */
   const circuitLayer = React.useRef(L.layerGroup());
   /** The fields' runways and taxiways (OpenStreetMap), drawn when zoomed in. */
@@ -730,6 +757,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     map.on('zoomend', borders);
     arrivalLayer.current.addTo(map);
     dtoLayer.current.addTo(map);
+    taxiLayer.current.addTo(map);
     circuitLayer.current.addTo(map);
     addLayoutPanes(map);
     layoutLayer.current.addTo(map);
@@ -1012,6 +1040,19 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         .addTo(group);
     }
   }, [dto, dtoPlan, mapGen]);
+  // The taxi route on the map: over the field's drawing, to where to stop.
+  React.useEffect(() => {
+    const group = taxiLayer.current;
+    group.clearLayers();
+    if (!mapRef.current || !taxi) return;
+    const line = taxi.route.points;
+    L.polyline(line, { color: '#3b0764', weight: 9, opacity: 0.7, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    L.polyline(line, { color: '#e879f9', weight: 5, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    const end = line[line.length - 1];
+    L.circleMarker(end, { radius: 7, color: '#ffffff', weight: 2, fillColor: '#dc2626', fillOpacity: 1 })
+      .bindTooltip(upright(taxi.route.endName.replace(/^holding point /, 'HP ').toUpperCase()), { permanent: true, direction: 'right', offset: [8, 0], className: 'route-map-label' })
+      .addTo(group);
+  }, [taxi, mapGen]);
   // What direct-to can find without a connection: the airfields, VRPs, IFR fixes and navaids.
   const allFixes = React.useMemo(() => fixesIn(-90, -180, 90, 180), []);
   const dtoPoints = React.useMemo((): DtoPoint[] => [
@@ -1030,6 +1071,24 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     setFollow(true);
     setSheet(null);
   };
+
+  // On the ground at a field whose layout is loaded: a taxi clearance can be drawn on it.
+  const onGround = !!fix && (fix.speedKt ?? 0) < TAXI_MAX_KT;
+  const taxiField = React.useMemo(() => {
+    if (!fix) return null;
+    let best: { code: string; layout: AirportLayout; nm: number } | null = null;
+    for (const [code, l] of Object.entries(layouts)) {
+      const pts = l.features.filter(f => f.kind === 'runway' || f.kind === 'taxiway').flatMap(f => f.points);
+      if (!pts.length) continue;
+      const nm = Math.min(...pts.map(p => distanceNm(fix.lat, fix.lon, p[0], p[1])));
+      if (nm <= TAXI_FIELD_NM && (!best || nm < best.nm)) best = { code, layout: l, nm };
+    }
+    return best;
+  }, [fix, layouts]);
+  const taxiAt = taxi && fix ? taxiProgress(taxi.route, [fix.lat, fix.lon]) : null;
+  // Taking off (or flying away): the taxi route has done its job.
+  const tooFastForTaxi = !!fix && (fix.speedKt ?? 0) > TAXI_MAX_KT + 5;
+  React.useEffect(() => { if (tooFastForTaxi) setTaxi(null); }, [tooFastForTaxi]);
 
   // Where everything is now.
   const leg = fix && navRoute.length > 1 ? activeLeg(navRoute, fix) : null;
@@ -1327,9 +1386,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       obstacles: eye && showObstacle && obstaclesHere ? obstaclesSeen(eye, obstaclesHere.obstacles, OBSTACLE_MARGIN_FT) : [],
       traffic: eye && showTraffic ? trafficSeen(eye, traffic) : [],
       waypoint: eye && target ? waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel) : null,
+      taxi: taxi && f.trackDeg != null ? taxiSeen(taxi.route, { lat: f.lat, lon: f.lon, trackDeg: f.trackDeg }) : [],
     };
   }, [landingOnHorizon, takeoffOnHorizon, showFd, vertical, directTo, dto, flown, groundCover, cover, terrain, groundFt,
-    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel]);
+    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel, taxi]);
   // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
   // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
   const warningKey: Record<DismissKind, string | null> = {
@@ -1680,6 +1740,24 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           })()}
         </div>
 
+        {taxi && taxiAt && (() => {
+          const there = taxiAt.toGoM < 25;
+          const hold = taxi.route.endName.startsWith('holding point');
+          const now = there ? (hold ? `HOLD SHORT · ${taxi.route.endName.replace(/^holding point /, 'HP ').toUpperCase()}` : `AT ${taxi.route.endName.toUpperCase()}`)
+            : taxiAt.next ? `${taxiAt.next.turn === 'straight' ? 'STRAIGHT ON' : taxiAt.next.turn.toUpperCase()} ONTO ${taxiAt.next.ref} · ${metres(taxiAt.next.inM)}`
+              : `${hold ? 'HOLD SHORT' : 'STOP'} IN ${metres(taxiAt.toGoM)}`;
+          return (
+            <div role="status" aria-label="Taxi" data-testid="taxi-banner"
+              className={`order-2 flex flex-wrap items-center gap-x-3 px-3 py-1.5 text-white ${there && hold ? 'bg-red-800' : 'bg-fuchsia-950'}`}>
+              <span className="text-lg font-bold tabular-nums">{now}</span>
+              <span className="text-xs tabular-nums text-fuchsia-100">
+                TAXI {taxi.text.toUpperCase()} · {metres(taxiAt.toGoM)} to go{taxiAt.offM > 40 ? ' · off the route' : ''}
+                {taxi.route.crosses.length > 0 && ` · crosses RWY ${taxi.route.crosses.join(', ')}`}
+              </span>
+              <button type="button" className="ml-auto rounded bg-fuchsia-900 px-2 py-0.5 text-xs font-semibold" onClick={() => setSheet('taxi')}>Change</button>
+            </div>
+          );
+        })()}
         {directTo && toTarget && fix && magneticHeading != null && (() => {
           const turn = turnTo(fix.trackDeg, toTarget.deg);
           return (
@@ -1957,6 +2035,17 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               onKeepFlying={() => setSheet(null)}/>
           </Sheet>
         )}
+        {sheet === 'taxi' && (taxiField || taxi) && fix && (
+          <Sheet title="Taxi" onClose={() => setSheet(null)}>
+            <TaxiClearance code={taxiField?.code ?? taxi?.code ?? ''}
+              layout={(taxiField?.layout ?? (taxi ? layouts[taxi.code] : null)) as AirportLayout}
+              from={[fix.lat, fix.lon]} current={taxi?.text ?? null}
+              suggested={blockLog.landingAt != null || (trip && taxiField?.code === trip.arrival.code && taxiField?.code !== trip.departure.code)
+                ? 'APRON' : takeoff ? `HP RWY ${takeoff.runway}` : 'APRON'}
+              onShow={(text, route) => { setTaxi({ code: taxiField?.code ?? taxi?.code ?? '', text, route }); setFollow(true); setSheet(null); }}
+              onClear={() => { setTaxi(null); setSheet(null); }}/>
+          </Sheet>
+        )}
         {sheet === 'dto' && (
           <Sheet title="Direct to" onClose={() => setSheet(null)}>
             <DirectToSearch points={dtoPoints} here={fix}
@@ -2128,7 +2217,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             </div>
           </Sheet>
         )}
-        <div className="order-5 grid grid-cols-3 gap-2 border-t border-slate-700 p-2">
+        <div className={`order-5 grid ${(onGround && taxiField) || taxi ? 'grid-cols-4' : 'grid-cols-3'} gap-2 border-t border-slate-700 p-2`}>
+          {((onGround && taxiField) || taxi) && (
+            <button type="button" className={`flex items-center justify-center gap-2 rounded-md py-3 font-semibold ${taxi ? 'bg-fuchsia-800 hover:bg-fuchsia-700' : 'bg-slate-800 hover:bg-slate-700'}`}
+              aria-expanded={sheet === 'taxi'} onClick={() => setSheet(sheet === 'taxi' ? null : 'taxi')}>
+              <Signpost className="h-5 w-5 max-sm:hidden"/> Taxi
+            </button>
+          )}
           <button type="button" className="flex items-center justify-center gap-2 rounded-md bg-slate-800 py-3 font-semibold hover:bg-slate-700"
             onClick={() => setSheet(sheet === 'freq' ? null : 'freq')}>
             <Radio className="h-5 w-5"/> Frequencies
