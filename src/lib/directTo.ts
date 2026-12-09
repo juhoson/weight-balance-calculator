@@ -103,7 +103,7 @@ export function directRoute<W extends At>(
   // Beside the final (a point near the field): on to where the final starts, not straight to the threshold,
   // unless the point is on the final itself.
   const f = route.length - 2;
-  if (rejoin > f && f >= 0 && /^final\b/i.test(labels[f] ?? '')) {
+  if (rejoin > f && f >= 0 && /\bfinal\b/i.test(labels[f] ?? '')) {
     const onFinal = activeLeg([route[f], end], point);
     if (!onFinal || onFinal.offNm > ON_FINAL_NM) rejoin = f;
   }

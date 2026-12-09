@@ -47,6 +47,8 @@ it('a point near the field, beside the final: there, then out to where the final
   const finalLabels = ['A', 'B', 'Final 27 (as cleared)', 'RWY 27'];
   const r = directRoute(withFinal, finalLabels, here, pt('LAKE', 59.53, 17.85), 1);
   expect(r.labels).toEqual(['D→', 'LAKE', 'Final 27 (as cleared)', 'RWY 27']);
+  // As navigation labels it ("ESSB Final"): the same.
+  expect(directRoute(withFinal, ['A', 'B', 'D Final', 'D RWY 27'], here, pt('LAKE', 59.53, 17.85), 1).labels).toEqual(['D→', 'LAKE', 'D Final', 'D RWY 27']);
   // A point on the final itself: on to the threshold from there.
   expect(directRoute(withFinal, finalLabels, here, pt('ONFINAL', 59.5, 17.86), 1).labels).toEqual(['D→', 'ONFINAL', 'RWY 27']);
 });
