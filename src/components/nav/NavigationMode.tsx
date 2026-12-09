@@ -675,7 +675,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         stoppedAt = stoppedAt ?? now;
         const layout = layoutsRef.current[trip.arrival.code];
         const here = positionAlong(path, st.nm);
-        if (now - stoppedAt >= DEMO_CLEARANCE_MS && layout) {
+        if (now - stoppedAt >= DEMO_CLEARANCE_MS && layout && sheetRef.current !== 'taxi') {
           cleared = true;
           const text = demoClearance(layout, [here.lat, here.lon]);
           const route = text ? taxiRoute(layout, [here.lat, here.lon], parseClearance(text, layout)) : null;
