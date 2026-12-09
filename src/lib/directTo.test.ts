@@ -40,3 +40,13 @@ it('search: codes and the starts of names first, the nearest first; nothing type
   const ahead = [{ ...pt('B', 59.5, 16.6, 'route'), index: 1 }];
   expect(searchDto('  ', points, here, ahead)).toEqual(ahead);
 });
+
+it('a point near the field, beside the final: there, then out to where the final starts, not straight to the threshold', () => {
+  // ... C, then a 3 NM final from the east onto D's threshold.
+  const withFinal = [wp('A', 16.0), wp('B', 16.6), wp('F', 17.9), wp('D', 17.8)];
+  const finalLabels = ['A', 'B', 'Final 27 (as cleared)', 'RWY 27'];
+  const r = directRoute(withFinal, finalLabels, here, pt('LAKE', 59.53, 17.85), 1);
+  expect(r.labels).toEqual(['D→', 'LAKE', 'Final 27 (as cleared)', 'RWY 27']);
+  // A point on the final itself: on to the threshold from there.
+  expect(directRoute(withFinal, finalLabels, here, pt('ONFINAL', 59.5, 17.86), 1).labels).toEqual(['D→', 'ONFINAL', 'RWY 27']);
+});

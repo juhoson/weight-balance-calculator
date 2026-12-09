@@ -80,6 +80,9 @@ const asWaypoint = (p: DtoPoint): AirportInfo => ({
  * waypoints before it and one off to the side comes back to the waypoint that was next. `next` is the
  * index of the waypoint that was next (the route's end when past it).
  */
+/** A direct-to point this close to the final's line, NM, is on it: from there, straight on to the threshold. */
+const ON_FINAL_NM = 0.3;
+
 export function directRoute<W extends At>(
   route: W[], labels: string[], from: At, point: DtoPoint, next: number,
 ): { route: Array<W | AirportInfo>; labels: string[] } {
@@ -97,5 +100,12 @@ export function directRoute<W extends At>(
   const end = route[route.length - 1];
   if (distanceNm(point.lat, point.lon, end.lat, end.lon) < 0.5) return { route: [start, ...route.slice(-1)], labels: ['D→', ...labels.slice(-1)] };
   rejoin = Math.min(rejoin, route.length - 1);
+  // Beside the final (a point near the field): on to where the final starts, not straight to the threshold,
+  // unless the point is on the final itself.
+  const f = route.length - 2;
+  if (rejoin > f && f >= 0 && /^final\b/i.test(labels[f] ?? '')) {
+    const onFinal = activeLeg([route[f], end], point);
+    if (!onFinal || onFinal.offNm > ON_FINAL_NM) rejoin = f;
+  }
   return { route: [start, to, ...route.slice(rejoin)], labels: ['D→', point.code, ...labels.slice(rejoin)] };
 }
