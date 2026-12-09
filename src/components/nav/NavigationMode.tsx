@@ -20,7 +20,7 @@ import { fixesAiracText, fixesIn, fixesNear, fixesOutOfDate } from '../../lib/sw
 import { directRoute, type DtoPoint } from '../../lib/directTo';
 import DirectToSearch from './DirectToSearch';
 import TaxiClearance from './TaxiClearance';
-import { demoClearance, parseClearance, taxiProgress, taxiRoute, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
+import { demoClearance, demoParking, parseClearance, taxiProgress, taxiRoute, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
 import { NAVAIDS, navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
 import { useEmergencyTrack, useVoiceWarnings } from '../../lib/settings';
@@ -182,6 +182,12 @@ const DEMO_TAXI_KT = 12;
 const DEMO_LIFTOFF_NM = 0.35;
 /** Stopped after landing this long, ms, the demo is given a taxi clearance to the apron. */
 const DEMO_CLEARANCE_MS = 3000;
+/** Parked before the flight this long, ms, the demo is cleared to the holding point (unless one is being written in). */
+const DEMO_OUT_CLEARANCE_MS = 8000;
+/** At the holding point this long, ms, before lining up. */
+const DEMO_HOLD_MS = 3000;
+/** How long the demo waits, ms, for the departure field's layout to stand on its apron. */
+const DEMO_LAYOUT_WAIT_MS = 5000;
 /** A field's layout this close, NM: the one being taxied on. */
 const TAXI_FIELD_NM = 1.5;
 const metres = (v: number) => (v < 1000 ? `${Math.round(v / 10) * 10} m` : `${(v / 1000).toFixed(1)} km`);
@@ -571,8 +577,26 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     };
     let st = demoStart(plan);
     let last = Date.now();
-    // Stopped after landing with a taxi route shown: taxied along it, slowing to a stop at its end.
+    // Along a taxi route shown: speeding up to taxiing speed, slowing to a stop at its end.
     let taxiOf: TaxiRoute | null = null, taxiM = 0, taxiKt = 0, taxiTrk: number | null = null;
+    const taxiAlong = (route: TaxiRoute, dtMs: number, now: number, altFt: number) => {
+      if (route !== taxiOf) { taxiOf = route; taxiM = 0; taxiKt = 0; }
+      const left = route.lengthM - taxiM;
+      taxiKt = Math.max(0, Math.min(DEMO_TAXI_KT, taxiKt + 2 * (dtMs / 1000), left / 4));
+      taxiM = Math.min(route.lengthM, taxiM + taxiKt * (1852 / 3600) * (dtMs / 1000));
+      const p = positionAlong(route.points.map(([lat, lon]) => ({ lat, lon })), taxiM / 1852);
+      if (taxiKt > 1) taxiTrk = p.trackDeg;
+      setFix({ lat: p.lat, lon: p.lon, speedKt: Math.round(taxiKt), trackDeg: taxiTrk, altFt, accuracyM: 5, at: now, vsFpm: 0 });
+      return taxiM >= route.lengthM - 1 && taxiKt < 0.5;
+    };
+    // Before the takeoff: parked on the departure apron until given a taxi clearance (written in,
+    // or the "tower's" after a while), taxied to the holding point, then lined up on the runway.
+    // The field's layout can still be on its way as the flight starts: waited for, a moment, at the runway.
+    let depLayoutNow: AirportLayout | null = null, dep: HorizonRunway | null = null, rwyName: string | null = null;
+    let parkedAt: [number, number] | null = null;
+    let out: 'waiting' | 'parked' | 'taxi' | 'hold' | 'lineup' | 'done' = 'waiting';
+    let outSince = Date.now();
+    let lineup: TaxiRoute | null = null;
     // Stopped after landing (real time): then the "tower" clears it to the apron.
     let stoppedAt: number | null = null, cleared = false;
     const tick = () => {
@@ -589,6 +613,64 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       const dtMs = (now - last) * demoSpeedRef.current;
       last = now;
       demoClock.current = { real: now, demo: demoClock.current.demo + dtMs };
+      if (out === 'waiting') {
+        depLayoutNow = layoutsRef.current[trip.departure.code] ?? null;
+        dep = takeoffRef.current;
+        rwyName = takeoffRwyRef.current;
+        parkedAt = depLayoutNow && dep && rwyName
+          ? demoParking(depLayoutNow, [dep.start.lat, dep.start.lon], new URLSearchParams(window.location.search).get('demoApron'))
+          : null;
+        if (parkedAt) { out = 'parked'; outSince = now; }
+        else if (layoutsAnswered.current.has(trip.departure.code) || now - outSince > DEMO_LAYOUT_WAIT_MS) out = 'done';
+        else {
+          const p = positionAlong(path, 0);
+          setFix({ lat: p.lat, lon: p.lon, speedKt: 0, trackDeg: p.trackDeg, altFt: plan.depFt, accuracyM: 5, at: now, vsFpm: 0 });
+          return;
+        }
+      }
+      if (out !== 'done' && parkedAt && depLayoutNow && rwyName) {
+        const depFt = plan.depFt;
+        const shown = taxiRef.current?.code === trip.departure.code ? taxiRef.current.route : null;
+        if (out === 'parked') {
+          if (shown) { out = 'taxi'; outSince = now; }
+          else {
+            if (now - outSince >= DEMO_OUT_CLEARANCE_MS && sheetRef.current !== 'taxi') {
+              const text = demoClearance(depLayoutNow, parkedAt, { kind: 'runway', runway: rwyName });
+              const route = text ? taxiRoute(depLayoutNow, parkedAt, parseClearance(text, depLayoutNow)) : null;
+              if (text && route) setTaxi({ code: trip.departure.code, text, route });
+              else out = 'done';
+            }
+            setFix({ lat: parkedAt[0], lon: parkedAt[1], speedKt: 0, trackDeg: null, altFt: depFt, accuracyM: 5, at: now, vsFpm: 0 });
+            return;
+          }
+        }
+        if (out === 'taxi') {
+          if (!shown) { out = 'parked'; outSince = now; return; }
+          if (taxiAlong(shown, dtMs, now, depFt)) { out = 'hold'; outSince = now; }
+          return;
+        }
+        if (out === 'hold') {
+          if (now - outSince < DEMO_HOLD_MS) return;
+          // Onto the runway square to it and along to where the roll starts (backtracking if need be).
+          const from = taxiOf?.points[taxiOf.points.length - 1];
+          const r0 = path[0];
+          const axis = dep ? courseDeg(dep.start.lat, dep.start.lon, dep.end.lat, dep.end.lon) : 0;
+          if (!from || !dep) { out = 'done'; setTaxi(null); return; }
+          const back = distanceNm(from[0], from[1], r0.lat, r0.lon) * 1852;
+          const brg = courseDeg(r0.lat, r0.lon, from[0], from[1]);
+          const along = back * Math.cos(((brg - axis) * Math.PI) / 180);
+          const foot = pointAhead(r0, axis, along / 1852);
+          const points: Array<[number, number]> = [from, [foot.lat, foot.lon], [r0.lat, r0.lon]];
+          const lengthM = distanceNm(from[0], from[1], foot.lat, foot.lon) * 1852 + Math.abs(along);
+          lineup = { points, refs: [null, null], lengthM, crosses: [], endName: `RWY ${rwyName}`, holdGuessed: false };
+          setTaxi(null);
+          out = 'lineup';
+        }
+        if (out === 'lineup' && lineup) {
+          if (taxiAlong(lineup, dtMs, now, depFt)) { out = 'done'; outSince = now; }
+          return;
+        }
+      }
       if (st.phase === 'landed' && st.kt === 0 && !cleared && !taxiRef.current) {
         stoppedAt = stoppedAt ?? now;
         const layout = layoutsRef.current[trip.arrival.code];
@@ -602,13 +684,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       }
       const taxiing = taxiRef.current?.route ?? null;
       if (st.phase === 'landed' && st.kt === 0 && taxiing) {
-        if (taxiing !== taxiOf) { taxiOf = taxiing; taxiM = 0; taxiKt = 0; }
-        const left = taxiing.lengthM - taxiM;
-        taxiKt = Math.max(0, Math.min(DEMO_TAXI_KT, taxiKt + 2 * (dtMs / 1000), left / 4));
-        taxiM = Math.min(taxiing.lengthM, taxiM + taxiKt * (1852 / 3600) * (dtMs / 1000));
-        const p = positionAlong(taxiing.points.map(([lat, lon]) => ({ lat, lon })), taxiM / 1852);
-        if (taxiKt > 1) taxiTrk = p.trackDeg;
-        setFix({ lat: p.lat, lon: p.lon, speedKt: Math.round(taxiKt), trackDeg: taxiTrk, altFt: plan.arrFt, accuracyM: 5, at: now, vsFpm: 0 });
+        taxiAlong(taxiing, dtMs, now, plan.arrFt);
         return;
       }
       st = demoStep(st, dtMs / 1000, plan);
@@ -659,6 +735,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const layoutLayer = React.useRef(L.layerGroup());
   const [layouts, setLayouts] = React.useState<Record<string, AirportLayout>>({});
   const layoutsRef = React.useRef(layouts);
+  /** The fields the server has answered for once (with a layout or without): the demo waits for its departure's. */
+  const layoutsAnswered = React.useRef(new Set<string>());
   /** Counts the maps made, so what's set on the map is set again on a new one. */
   const [mapGen, setMapGen] = React.useState(0);
   layoutsRef.current = layouts;
@@ -670,10 +748,14 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const landingRef = React.useRef(landingOnHorizon);
   landingRef.current = landingOnHorizon;
   const takeoffRef = React.useRef<HorizonRunway | null>(null);
+  const takeoffRwyRef = React.useRef<string | null>(null);
+  const sheetRef = React.useRef(sheet);
+  sheetRef.current = sheet;
   const takeoffOnHorizon = React.useMemo(() => (trip && takeoff && rollStart
     ? horizonRunwayOf(trip.departure, takeoff, rollStart, depLayout)
     : null), [trip, takeoff, rollStart, depLayout]);
   takeoffRef.current = takeoffOnHorizon;
+  takeoffRwyRef.current = takeoff?.runway ?? null;
   // The flight director (optional, on the horizon): the route as flown, at the planned vertical path.
   const vertical = React.useMemo(() => (trip && flown.length > 1 ? verticalPlan(flown, {
     depFt: trip.departure.elevationFt ?? 0, arrFt: trip.arrival.elevationFt ?? 0, cruiseFt: cruiseAltFt,
@@ -1243,7 +1325,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     if (!started || !layoutCodes) return;
     // Asked again every few minutes until the server has it (its map source is often busy).
     return keepLoadingLayouts(layoutCodes.split(',').filter(c => !layoutsRef.current[c]),
-      (code, l) => setLayouts(all => ({ ...all, [code]: l })));
+      (code, l) => setLayouts(all => ({ ...all, [code]: l })), undefined, code => layoutsAnswered.current.add(code));
   }, [started, layoutCodes]);
   React.useEffect(() => {
     const map = mapRef.current;

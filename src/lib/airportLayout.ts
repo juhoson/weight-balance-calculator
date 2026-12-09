@@ -67,19 +67,20 @@ export const LAYOUT_RETRY_MS = 2.5 * 60 * 1000;
  * found is handed to `onLoaded`. Returns a function that stops it.
  */
 export function keepLoadingLayouts(codes: string[], onLoaded: (code: string, layout: AirportLayout) => void,
-  everyMs = LAYOUT_RETRY_MS): () => void {
+  everyMs = LAYOUT_RETRY_MS, onAnswered?: (code: string) => void): () => void {
   let stopped = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const attempt = (code: string) => {
     loadAirportLayout(code).then(layout => {
       if (stopped) return;
+      onAnswered?.(code);
       if (layout) {
         if (layout.features.length) onLoaded(code, layout);
         return; // found, or found to have nothing mapped
       }
       const t = setTimeout(() => { timers.delete(t); attempt(code); }, everyMs);
       timers.add(t);
-    }, () => undefined);
+    }, () => { if (!stopped) onAnswered?.(code); });
   };
   codes.forEach(attempt);
   return () => { stopped = true; timers.forEach(clearTimeout); };

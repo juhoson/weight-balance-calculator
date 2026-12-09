@@ -475,17 +475,36 @@ export function taxiSeen(route: TaxiRoute, eye: { lat: number; lon: number; trac
 }
 
 /**
- * A clearance as a tower might give it, for the demo: the shortest way along the field's taxiways
- * from here to the apron, as the taxiways it uses in order ("C Y3 APRON"). Null when none gets there.
+ * A clearance as a tower might give it, for the demo: the shortest way along the field's named
+ * taxiways from here to the apron (or a runway's holding point), as the taxiways it uses in order
+ * ("C Y3 APRON", "A B HP RWY 19"). Null when none gets there.
  */
-export function demoClearance(layout: AirportLayout, from: LatLon): string | null {
+export function demoClearance(layout: AirportLayout, from: LatLon, to: TaxiDestination = { kind: 'apron' }): string | null {
   const named = (r: TaxiRoute) => r.refs.filter((x): x is string => !!x && !x.startsWith('RWY'))
     .filter((x, i, all) => x !== all[i - 1]);
   let best: { r: TaxiRoute; via: string[] } | null = null;
   for (const t of fieldNames(layout).taxiways) {
-    const r = taxiRoute(layout, from, { via: [t], to: { kind: 'apron' }, unknown: [] });
+    const r = taxiRoute(layout, from, { via: [t], to, unknown: [] });
     const via = r ? named(r) : [];
     if (r && r.lengthM > 30 && via.length && (!best || r.lengthM < best.r.lengthM)) best = { r, via };
   }
-  return best ? `${best.via.join(' ')} APRON` : null;
+  if (!best) return null;
+  const end = to.kind === 'runway' ? `HP RWY ${to.runway}` : to.kind === 'hold' ? `HP ${to.name}` : 'APRON';
+  return `${best.via.join(' ')} ${end}`;
+}
+
+/**
+ * Where the demo stands before taxiing out: on the apron of that name (the stand of the video, "4"),
+ * else the apron nearest `near` (the takeoff runway's end), at the taxiway line on it nearest its middle
+ * (or its middle, with none). Null when the field has no apron mapped.
+ */
+export function demoParking(layout: AirportLayout, near: LatLon, apronRef?: string | null): LatLon | null {
+  const aprons = layout.features.filter(f => f.kind === 'apron' && f.points.length >= 3);
+  if (aprons.length === 0) return null;
+  const named = apronRef ? aprons.find(a => (a.ref ?? '').trim().toUpperCase() === apronRef.trim().toUpperCase()) : undefined;
+  const apron = named ?? aprons.reduce((a, b) => ((nearestOn(near, a.points)?.m ?? Infinity) <= (nearestOn(near, b.points)?.m ?? Infinity) ? a : b));
+  const ring = apron.points as LatLon[];
+  const middle: LatLon = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
+  const lines = layout.features.filter(f => f.kind === 'taxiway').flatMap(f => f.points as LatLon[]).filter(p => pointInPolygon(p, ring));
+  return lines.length ? lines.reduce((a, b) => (dist(a, middle) <= dist(b, middle) ? a : b)) : middle;
 }

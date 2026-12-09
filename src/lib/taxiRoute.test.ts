@@ -1,5 +1,5 @@
 import type { AirportLayout } from './airportLayout';
-import { demoClearance, parseClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
+import { demoClearance, demoParking, parseClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
 import esow from './__fixtures__/layout-ESOW.json';
 import essb from './__fixtures__/layout-ESSB.json';
 
@@ -113,4 +113,19 @@ it('the demo\'s clearance after landing: the taxiways of the shortest way to the
   expect(text).toMatch(/^([A-Z0-9]+ )+APRON$/);
   const r = taxiRoute(ESSB, from, parseClearance(text, ESSB))!;
   expect(r.endName).toBe('the apron');
+});
+
+it('the demo\'s clearance on the apron: to the holding point of the runway in use', () => {
+  const text = demoClearance(ESOW, [59.588304, 16.625953], { kind: 'runway', runway: '19' })!;
+  expect(text).toMatch(/^([A-Z0-9]+ )+HP RWY 19$/);
+  expect(taxiRoute(ESOW, [59.588304, 16.625953], parseClearance(text, ESOW))?.endName).toBe('holding point RWY 19');
+});
+
+it('the demo stands on the apron asked for, on a taxi line, and is cleared from there to the holding point', () => {
+  const at = demoParking(ESOW, [59.601175, 16.638475], '4')!;
+  const four = ESOW.features.find(f => f.kind === 'apron' && f.ref === '4')!;
+  expect(Math.abs(at[0] - four.points[0][0])).toBeLessThan(0.005);
+  const text = demoClearance(ESOW, at, { kind: 'runway', runway: '19' })!;
+  expect(taxiRoute(ESOW, at, parseClearance(text, ESOW))?.endName).toBe('holding point RWY 19');
+  expect(demoParking(ESOW, [59.601175, 16.638475])).not.toBeNull();
 });
