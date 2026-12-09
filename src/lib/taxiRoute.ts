@@ -473,3 +473,19 @@ export function taxiSeen(route: TaxiRoute, eye: { lat: number; lon: number; trac
   if (piece.length > 1) pieces.push(piece);
   return pieces;
 }
+
+/**
+ * A clearance as a tower might give it, for the demo: the shortest way along the field's taxiways
+ * from here to the apron, as the taxiways it uses in order ("C Y3 APRON"). Null when none gets there.
+ */
+export function demoClearance(layout: AirportLayout, from: LatLon): string | null {
+  const named = (r: TaxiRoute) => r.refs.filter((x): x is string => !!x && !x.startsWith('RWY'))
+    .filter((x, i, all) => x !== all[i - 1]);
+  let best: { r: TaxiRoute; via: string[] } | null = null;
+  for (const t of fieldNames(layout).taxiways) {
+    const r = taxiRoute(layout, from, { via: [t], to: { kind: 'apron' }, unknown: [] });
+    const via = r ? named(r) : [];
+    if (r && r.lengthM > 30 && via.length && (!best || r.lengthM < best.r.lengthM)) best = { r, via };
+  }
+  return best ? `${best.via.join(' ')} APRON` : null;
+}

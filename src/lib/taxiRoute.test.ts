@@ -1,5 +1,5 @@
 import type { AirportLayout } from './airportLayout';
-import { parseClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
+import { demoClearance, parseClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
 import esow from './__fixtures__/layout-ESOW.json';
 import essb from './__fixtures__/layout-ESSB.json';
 
@@ -104,4 +104,13 @@ it('stopped on the runway: along it to a taxiway off it, then the clearance, nev
     });
     expect(r.crosses).toEqual([]);
   }
+});
+
+it('the demo\'s clearance after landing: the taxiways of the shortest way to the apron, which route there again', () => {
+  const runway = ESSB.features.find(f => f.kind === 'runway' && f.ref === '12/30')!.points as LatLon[];
+  const from: LatLon = [runway[0][0] + (runway[runway.length - 1][0] - runway[0][0]) * 0.6, runway[0][1] + (runway[runway.length - 1][1] - runway[0][1]) * 0.6];
+  const text = demoClearance(ESSB, from)!;
+  expect(text).toMatch(/^([A-Z0-9]+ )+APRON$/);
+  const r = taxiRoute(ESSB, from, parseClearance(text, ESSB))!;
+  expect(r.endName).toBe('the apron');
 });

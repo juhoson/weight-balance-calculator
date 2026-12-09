@@ -20,7 +20,7 @@ import { fixesAiracText, fixesIn, fixesNear, fixesOutOfDate } from '../../lib/sw
 import { directRoute, type DtoPoint } from '../../lib/directTo';
 import DirectToSearch from './DirectToSearch';
 import TaxiClearance from './TaxiClearance';
-import { taxiProgress, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
+import { demoClearance, parseClearance, taxiProgress, taxiRoute, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
 import { NAVAIDS, navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
 import { useEmergencyTrack, useVoiceWarnings } from '../../lib/settings';
@@ -67,7 +67,7 @@ import { toMagnetic, variationAt } from '../../lib/enroute';
 import { distanceNm, type Forecast, forecastAt, fromOf, speedOf, type Wind, windNow } from '../../lib/openMeteo';
 import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
-import { horizonRunwayOf, runwayPicture } from '../../lib/horizonRunway';
+import { type HorizonRunway, horizonRunwayOf, runwayPicture } from '../../lib/horizonRunway';
 import { flightDirector, verticalPlan } from '../../lib/flightDirector';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, terrainAt, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 import { Cover, useCover } from '../../lib/landcover';
@@ -178,6 +178,10 @@ const OBSTACLE_RANGE_NM = 10;
 const TAXI_MAX_KT = 40;
 /** The demo taxies at this, kt. */
 const DEMO_TAXI_KT = 12;
+/** The demo rolls this far straight down the runway, NM (past lifting off), before turning to the route. */
+const DEMO_LIFTOFF_NM = 0.35;
+/** Stopped after landing this long, ms, the demo is given a taxi clearance to the apron. */
+const DEMO_CLEARANCE_MS = 3000;
 /** A field's layout this close, NM: the one being taxied on. */
 const TAXI_FIELD_NM = 1.5;
 const metres = (v: number) => (v < 1000 ? `${Math.round(v / 10) * 10} m` : `${(v / 1000).toFixed(1)} km`);
@@ -539,12 +543,23 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     // The path is made again when the way in changes (another runway): the flight carries on along it.
     const approach = approachKt && approachKt > 30 ? approachKt : Math.round(cruise * 0.6);
     const rolloutNm = demoRolloutNm(approach);
-    // On along the runway past the threshold (where the route ends) for the landing roll.
+    // The takeoff roll straight down the runway as mapped (the route's first leg can be a few degrees
+    // off it, or turn towards the next waypoint), and on along the runway past the threshold (where the
+    // route ends) for the landing roll.
     const withRoll = (r: typeof navRoute) => {
+      if (r.length < 2) return r;
+      let out = r;
+      const dep = takeoffRef.current;
+      if (dep && distanceNm(r[0].lat, r[0].lon, dep.start.lat, dep.start.lon) < 0.05) {
+        const axis = courseDeg(dep.start.lat, dep.start.lon, dep.end.lat, dep.end.lon);
+        const lengthNm = distanceNm(dep.start.lat, dep.start.lon, dep.end.lat, dep.end.lon);
+        const lift = pointAhead(r[0], axis, Math.min(DEMO_LIFTOFF_NM, lengthNm * 0.8));
+        out = [r[0], { ...r[0], lat: lift.lat, lon: lift.lon }, ...r.slice(1)];
+      }
       const rwy = landingRef.current;
-      if (r.length < 2 || !rwy) return r;
-      const end = pointAhead(r[r.length - 1], courseDeg(rwy.start.lat, rwy.start.lon, rwy.end.lat, rwy.end.lon), rolloutNm);
-      return [...r, { ...r[r.length - 1], lat: end.lat, lon: end.lon }];
+      if (!rwy) return out;
+      const end = pointAhead(out[out.length - 1], courseDeg(rwy.start.lat, rwy.start.lon, rwy.end.lat, rwy.end.lon), rolloutNm);
+      return [...out, { ...out[out.length - 1], lat: end.lat, lon: end.lon }];
     };
     let pathOf = navRouteRef.current;
     let path = roundedRoute(withRoll(pathOf), turnRadiusNm(cruise));
@@ -558,6 +573,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     let last = Date.now();
     // Stopped after landing with a taxi route shown: taxied along it, slowing to a stop at its end.
     let taxiOf: TaxiRoute | null = null, taxiM = 0, taxiKt = 0, taxiTrk: number | null = null;
+    // Stopped after landing (real time): then the "tower" clears it to the apron.
+    let stoppedAt: number | null = null, cleared = false;
     const tick = () => {
       if (pathOf !== navRouteRef.current) {
         // Another way in, or a direct-to (or back from one): on along the new route from where it is.
@@ -572,6 +589,17 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       const dtMs = (now - last) * demoSpeedRef.current;
       last = now;
       demoClock.current = { real: now, demo: demoClock.current.demo + dtMs };
+      if (st.phase === 'landed' && st.kt === 0 && !cleared && !taxiRef.current) {
+        stoppedAt = stoppedAt ?? now;
+        const layout = layoutsRef.current[trip.arrival.code];
+        const here = positionAlong(path, st.nm);
+        if (now - stoppedAt >= DEMO_CLEARANCE_MS && layout) {
+          cleared = true;
+          const text = demoClearance(layout, [here.lat, here.lon]);
+          const route = text ? taxiRoute(layout, [here.lat, here.lon], parseClearance(text, layout)) : null;
+          if (text && route) setTaxi({ code: trip.arrival.code, text, route });
+        }
+      }
       const taxiing = taxiRef.current?.route ?? null;
       if (st.phase === 'landed' && st.kt === 0 && taxiing) {
         if (taxiing !== taxiOf) { taxiOf = taxiing; taxiM = 0; taxiKt = 0; }
@@ -641,9 +669,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     : null), [trip, arrival, layouts]);
   const landingRef = React.useRef(landingOnHorizon);
   landingRef.current = landingOnHorizon;
+  const takeoffRef = React.useRef<HorizonRunway | null>(null);
   const takeoffOnHorizon = React.useMemo(() => (trip && takeoff && rollStart
     ? horizonRunwayOf(trip.departure, takeoff, rollStart, depLayout)
     : null), [trip, takeoff, rollStart, depLayout]);
+  takeoffRef.current = takeoffOnHorizon;
   // The flight director (optional, on the horizon): the route as flown, at the planned vertical path.
   const vertical = React.useMemo(() => (trip && flown.length > 1 ? verticalPlan(flown, {
     depFt: trip.departure.elevationFt ?? 0, arrFt: trip.arrival.elevationFt ?? 0, cruiseFt: cruiseAltFt,
@@ -1953,7 +1983,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         )}
 
         {/* On the way in: is the planned runway still the one? (The ATIS, the wind, the tower may say another.) */}
-        {arrival && fix && trip && !directTo && (() => {
+        {arrival && fix && trip && !directTo && blockLog.landingAt == null && (() => {
           const thr = arrival.points[arrival.points.length - 1];
           const nm = bearingDistance(fix, thr).nm;
           if (nm > LANDING_ASK_NM) return null;
