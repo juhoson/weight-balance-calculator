@@ -1,5 +1,5 @@
 import {
-  activeLeg, airspacesHere, areaAround, demoStart, demoStep, roundedRoute, turnRadiusNm, eteText, fixFrom, glideRangeNm, insidePolygon, nearestAirfields, nextAirspace, pad3, positionAlong, restrictedAhead, airspaceSummary,
+  activeLeg, airspacesHere, areaAround, demoRolloutNm, demoStart, demoStep, roundedRoute, turnRadiusNm, eteText, fixFrom, glideRangeNm, insidePolygon, nearestAirfields, nextAirspace, pad3, positionAlong, restrictedAhead, airspaceSummary,
 } from './navigation';
 import type { AirportInfo, AirspaceView } from '../types/route';
 
@@ -107,6 +107,22 @@ describe('the next controlled airspace', () => {
     expect(nextAirspace(at(30, { ...tma, frequencies: [] }), 21, 3000, new Set())).toBeNull();
     expect(nextAirspace(at(20), 21, 3000, new Set())).toBeNull(); // behind
   });
+});
+
+it('the demo lands at the threshold and rolls out along the runway, braking to a stop before the end of its path', () => {
+  const rolloutNm = demoRolloutNm(65);
+  expect(rolloutNm * 1852).toBeGreaterThan(150); // about 270 m from 65 kt
+  expect(rolloutNm * 1852).toBeLessThan(400);
+  const plan = { totalNm: 30, depFt: 50, arrFt: 100, cruiseFt: 3000, cruiseKt: 110, climbKt: 79, climbFpm: 700, approachKt: 65, rolloutNm };
+  let st = demoStart(plan);
+  let touchdown: number | null = null;
+  for (let i = 0; i < 4000 && !(st.phase === 'landed' && st.kt === 0); i++) {
+    st = demoStep(st, 1, plan);
+    if (touchdown == null && st.phase === 'landed') touchdown = st.nm;
+  }
+  expect(touchdown).toBeCloseTo(30 - rolloutNm, 1);
+  expect(st.nm - (touchdown as number)).toBeGreaterThan(rolloutNm * 0.8);
+  expect(st.nm).toBeLessThanOrEqual(30);
 });
 
 it('the demo starts at a standstill, climbs at Vy, and comes down a 3.5° approach at the approach speed to a stop', () => {

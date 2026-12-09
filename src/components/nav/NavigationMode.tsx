@@ -16,8 +16,10 @@ import DebriefPack, { TimesTable } from './DebriefPack';
 import { clearNavSession, type NavSession, saveNavSession, updateNavSession } from '../../lib/navSession';
 import { AIRAC_DAYS, acceptedHere, dataAgeDays, markAcceptedHere, NAV_TERMS, NAV_TERMS_VERSION } from '../../lib/navTerms';
 import { useAuth } from '../../api/useAuth';
-import { fixesAiracText, fixesNear, fixesOutOfDate } from '../../lib/swedenFixes';
-import { navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
+import { fixesAiracText, fixesIn, fixesNear, fixesOutOfDate } from '../../lib/swedenFixes';
+import { directRoute, type DtoPoint } from '../../lib/directTo';
+import DirectToSearch from './DirectToSearch';
+import { NAVAIDS, navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
 import { useEmergencyTrack, useVoiceWarnings } from '../../lib/settings';
 import { AIRSPACE_MAX_ZOOM, basemapCovers, canKeepOffline, keepOffline, offlineUrls, type OfflineProgress } from '../../lib/offlineMap';
@@ -56,7 +58,7 @@ import { useObstacles } from '../../lib/worldObstacles';
 import { heightText, heightUnknown, obstacleKey, OBSTACLE_AHEAD_NM, OBSTACLE_MARGIN_FT, obstacleAhead, obstacleKind, obstaclePopup, obstaclesAlong, obstacleSvg, obstacleText } from '../../lib/obstacles';
 import {
   activeLeg, airspacesHere, ARRIVAL_MARGIN_FT, bearingDistance, DEFAULT_GLIDE_RATIO, eteText, finely, type Fix, fixFrom, offRoute,
-  areaAround, demoStart, demoStep, glideRangeNm, isControlled, nearestAirfields, NEXT_AIRSPACE_NM, nextAirspace, pad3, pointAhead, positionAlong,
+  areaAround, demoRolloutNm, demoStart, demoStep, glideRangeNm, isControlled, nearestAirfields, NEXT_AIRSPACE_NM, nextAirspace, pad3, pointAhead, positionAlong,
   airspaceSummary, restrictedAhead, roundedRoute, routeLengthNm, turnRadiusNm,
 } from '../../lib/navigation';
 import { toMagnetic, variationAt } from '../../lib/enroute';
@@ -113,7 +115,9 @@ const OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright" tar
 const OPENAIP_CREDIT = 'airspace &copy; <a href="https://www.openaip.net" target="_blank" rel="noopener">openAIP</a>';
 const ROUTE_COLOR = '#d946ef';
 /** The demo flight runs this many times faster than real time. */
-const DEMO_SPEEDUP = 4;
+/** How much faster than the clock the demo flight can fly; the first time, the middle one. */
+const DEMO_SPEEDS = [2, 4, 8] as const;
+type DemoSpeed = typeof DEMO_SPEEDS[number];
 const RATIO_KEY = 'nav.glideRatio';
 /** Visual reporting points this far either side of the route are drawn, whichever airport they belong to. */
 const VRP_CORRIDOR_NM = 15;
@@ -396,11 +400,19 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     : baseLabels), [baseLabels, flownBase, arrival]);
   const flownRef = React.useRef(flown);
   flownRef.current = flown;
+  // Direct-to (D→): straight from where the aircraft was to a point, then on along the route; the route
+  // as navigated (the leg, the next waypoint, the times and fuel to go) is that one while it's on.
+  const [dto, setDto] = React.useState<{ from: { lat: number; lon: number }; point: DtoPoint; next: number } | null>(null);
+  const dtoPlan = React.useMemo(() => (dto ? directRoute(flown, flownLabels, dto.from, dto.point, dto.next) : null), [dto, flown, flownLabels]);
+  const navRoute = dtoPlan ? dtoPlan.route : flown;
+  const navLabels = dtoPlan ? dtoPlan.labels : flownLabels;
+  const navRouteRef = React.useRef(navRoute);
+  navRouteRef.current = navRoute;
   const [started, setStarted] = React.useState<null | 'gps' | 'demo'>(null);
   const [fix, setFix] = React.useState<Fix | null>(null);
   const [gpsError, setGpsError] = React.useState<string | null>(null);
   const [follow, setFollow] = React.useState(true);
-  const [sheet, setSheet] = React.useState<null | 'freq' | 'divert' | 'emergency' | 'end'>(null);
+  const [sheet, setSheet] = React.useState<null | 'freq' | 'divert' | 'emergency' | 'end' | 'dto'>(null);
   const [directTo, setDirectTo] = React.useState<AirportInfo | null>(null);
   /** The Direct-to was chosen under Divert (a diversion, at cruise), not EMERGENCY (at best glide). */
   const [diverting, setDiverting] = React.useState(false);
@@ -503,29 +515,49 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // and down a 3.5° approach at the approach speed to a stop, the corners flown as standard-rate turns.
   // Planned once, as it starts: the planner redrawing (a setting saved, new weather) doesn't start it again.
   const canDemo = !!trip;
+  const [demoSpeed, setDemoSpeed] = React.useState<DemoSpeed>(4);
+  const demoSpeedRef = React.useRef(demoSpeed);
+  demoSpeedRef.current = demoSpeed;
+  /** The demo's own clock (ms, run faster than the real one) at its latest fix: its turn rate is in its own seconds. */
+  const demoClock = React.useRef({ real: 0, demo: 0 });
   React.useEffect(() => {
     if (started !== 'demo' || !trip) return;
     const cruise = cruiseKt > 40 ? cruiseKt : 100;
     // The path is made again when the way in changes (another runway): the flight carries on along it.
-    let pathOf = flownRef.current;
-    let path = roundedRoute(pathOf, turnRadiusNm(cruise));
+    const approach = approachKt && approachKt > 30 ? approachKt : Math.round(cruise * 0.6);
+    const rolloutNm = demoRolloutNm(approach);
+    // On along the runway past the threshold (where the route ends) for the landing roll.
+    const withRoll = (r: typeof navRoute) => {
+      const rwy = landingRef.current;
+      if (r.length < 2 || !rwy) return r;
+      const end = pointAhead(r[r.length - 1], courseDeg(rwy.start.lat, rwy.start.lon, rwy.end.lat, rwy.end.lon), rolloutNm);
+      return [...r, { ...r[r.length - 1], lat: end.lat, lon: end.lon }];
+    };
+    let pathOf = navRouteRef.current;
+    let path = roundedRoute(withRoll(pathOf), turnRadiusNm(cruise));
     const plan = {
-      totalNm: routeLengthNm(path), depFt: trip.departure.elevationFt ?? 0, arrFt: trip.arrival.elevationFt ?? 0,
+      totalNm: routeLengthNm(path), rolloutNm: landingRef.current ? rolloutNm : 0, depFt: trip.departure.elevationFt ?? 0, arrFt: trip.arrival.elevationFt ?? 0,
       cruiseFt: cruiseAltFt, cruiseKt: cruise,
       climbKt: climb && climb.kt > 30 ? climb.kt : Math.round(cruise * 0.7), climbFpm: climb && climb.fpm > 0 ? climb.fpm : 600,
-      approachKt: approachKt && approachKt > 30 ? approachKt : Math.round(cruise * 0.6),
+      approachKt: approach,
     };
     let st = demoStart(plan);
     let last = Date.now();
     const tick = () => {
-      if (pathOf !== flownRef.current) {
-        pathOf = flownRef.current;
-        path = roundedRoute(pathOf, turnRadiusNm(cruise));
+      if (pathOf !== navRouteRef.current) {
+        // Another way in, or a direct-to (or back from one): on along the new route from where it is.
+        const was = positionAlong(path, st.nm);
+        pathOf = navRouteRef.current;
+        path = roundedRoute(withRoll(pathOf), turnRadiusNm(cruise));
         plan.totalNm = routeLengthNm(path);
+        plan.rolloutNm = landingRef.current ? rolloutNm : 0;
+        st = { ...st, nm: activeLeg(path, was)?.alongNm ?? 0 };
       }
       const now = Date.now();
-      st = demoStep(st, ((now - last) / 1000) * DEMO_SPEEDUP, plan);
+      const dtMs = (now - last) * demoSpeedRef.current;
+      st = demoStep(st, dtMs / 1000, plan);
       last = now;
+      demoClock.current = { real: now, demo: demoClock.current.demo + dtMs };
       const p = positionAlong(path, st.nm);
       setFix({ lat: p.lat, lon: p.lon, speedKt: Math.round(st.kt), trackDeg: p.trackDeg, altFt: st.altFt, accuracyM: 5, at: now, vsFpm: st.vsFpm });
     };
@@ -565,6 +597,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const trafficLayer = React.useRef(L.layerGroup());
   /** The last leg and the way in to the runway: drawn by itself, as it changes with the runway. */
   const arrivalLayer = React.useRef(L.layerGroup());
+  const dtoLayer = React.useRef(L.layerGroup());
   /** After a go-around: the circuit to fly round again. */
   const circuitLayer = React.useRef(L.layerGroup());
   /** The fields' runways and taxiways (OpenStreetMap), drawn when zoomed in. */
@@ -579,6 +612,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const landingOnHorizon = React.useMemo(() => (trip && arrival
     ? horizonRunwayOf(trip.arrival, arrival.landing, arrival.points[arrival.points.length - 1], layouts[trip.arrival.code] ?? null)
     : null), [trip, arrival, layouts]);
+  const landingRef = React.useRef(landingOnHorizon);
+  landingRef.current = landingOnHorizon;
   const takeoffOnHorizon = React.useMemo(() => (trip && takeoff && rollStart
     ? horizonRunwayOf(trip.departure, takeoff, rollStart, depLayout)
     : null), [trip, takeoff, rollStart, depLayout]);
@@ -694,6 +729,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     borders();
     map.on('zoomend', borders);
     arrivalLayer.current.addTo(map);
+    dtoLayer.current.addTo(map);
     circuitLayer.current.addTo(map);
     addLayoutPanes(map);
     layoutLayer.current.addTo(map);
@@ -877,8 +913,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const turn = React.useRef<TurnState | null>(null);
   const turnDps = React.useMemo(() => {
     if (!fix) return 0;
-    // The demo flies DEMO_SPEEDUP times faster than the clock: its turn rate is in its own seconds.
-    const at = started === 'demo' ? fix.at * DEMO_SPEEDUP : fix.at;
+    // The demo flies faster than the clock: its turn rate is in its own seconds.
+    const at = started === 'demo' && demoClock.current.real === fix.at ? demoClock.current.demo : fix.at;
     if (turn.current?.at !== at) turn.current = nextTurn(turn.current, fix.trackDeg, at, fix.speedKt);
     return turn.current.dps;
   }, [fix]);
@@ -962,16 +998,49 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     return () => abort.abort();
   }, [started, trip, status, ownBasemap, route, areaCenter]);
 
+  // The direct-to on the map: from where it was chosen to the point and back to the route, in the direct-to's colour.
+  React.useEffect(() => {
+    const group = dtoLayer.current;
+    group.clearLayers();
+    if (!mapRef.current || !dtoPlan || !dto) return;
+    const line = dtoPlan.route.slice(0, dto.point.kind === 'route' ? 2 : 3).map(a => L.latLng(a.lat, a.lon));
+    L.polyline(line, { color: '#ffffff', weight: 7, opacity: 0.8, interactive: false }).addTo(group);
+    L.polyline(line, { color: '#c026d3', weight: 4, dashArray: '10 6', interactive: false }).addTo(group);
+    if (dto.point.kind !== 'route') {
+      L.circleMarker([dto.point.lat, dto.point.lon], { radius: 6, color: '#ffffff', weight: 2, fillColor: '#c026d3', fillOpacity: 1 })
+        .bindTooltip(upright(`D→ ${dto.point.code}`), { permanent: true, direction: 'right', offset: [8, 0], className: 'route-map-label' })
+        .addTo(group);
+    }
+  }, [dto, dtoPlan, mapGen]);
+  // What direct-to can find without a connection: the airfields, VRPs, IFR fixes and navaids.
+  const allFixes = React.useMemo(() => fixesIn(-90, -180, 90, 180), []);
+  const dtoPoints = React.useMemo((): DtoPoint[] => [
+    ...airfields.map(a => ({ kind: 'airport' as const, code: a.code, name: [a.name, a.municipality].filter(Boolean).join(', '), lat: a.lat, lon: a.lon, elevationFt: a.elevationFt })),
+    ...vrps.map(v => ({ kind: 'vrp' as const, code: v.name, name: v.compulsory ? 'compulsory' : '', lat: v.lat, lon: v.lon })),
+    ...allFixes.map(f => ({ kind: 'fix' as const, code: f.name, name: f.routes, lat: f.lat, lon: f.lon })),
+    ...NAVAIDS.map(n => ({ kind: 'navaid' as const, code: n.ident, name: `${n.name} ${n.type}${n.frequency ? ` ${n.frequency}` : ''}`, lat: n.lat, lon: n.lon })),
+  ], [airfields, vrps, allFixes]);
+  /** Choose a direct-to: from here, the route's next waypoint (as planned, not as any earlier direct-to has it) kept to go back to. */
+  const pickDto = (point: DtoPoint) => {
+    if (!fix) return;
+    const planned = flown.length > 1 ? activeLeg(flown, fix) : null;
+    setDto({ from: { lat: fix.lat, lon: fix.lon }, point, next: planned ? planned.index + 1 : 0 });
+    setDirectTo(null);
+    setDiverting(false);
+    setFollow(true);
+    setSheet(null);
+  };
+
   // Where everything is now.
-  const leg = fix && flown.length > 1 ? activeLeg(flown, fix) : null;
+  const leg = fix && navRoute.length > 1 ? activeLeg(navRoute, fix) : null;
   // On the profile: how far along the planned route (measured as the chart does) and how high.
   const routeNm = React.useMemo(() => routeLengthNm(route), [route]);
   const chartNm = React.useMemo(() => (profile ? profile.legs.flatMap(l => l.segments)
     .reduce((m, sg) => Math.max(m, sg.segment.startNm + sg.segment.distanceNm), 0) : 0), [profile]);
   const onPlan = strip && fix && route.length > 1 ? activeLeg(route, fix) : null;
   const profileAt = onPlan && routeNm > 0 ? { nm: (onPlan.alongNm / routeNm) * chartNm, ft: fix?.altFt ?? null } : null;
-  const target = directTo ?? (flown.length === 0 ? null : leg ? flown[leg.index + 1] : flown[flown.length - 1]);
-  const targetLabel = directTo ? directTo.code : flown.length === 0 ? 'none' : leg ? flownLabels[leg.index + 1] : flownLabels[flownLabels.length - 1];
+  const target = directTo ?? (navRoute.length === 0 ? null : leg ? navRoute[leg.index + 1] : navRoute[navRoute.length - 1]);
+  const targetLabel = directTo ? directTo.code : navRoute.length === 0 ? 'none' : leg ? navLabels[leg.index + 1] : navLabels[navLabels.length - 1];
   const toTarget = fix && target ? bearingDistance(fix, target) : null;
   // Night colours (a dark map) after sunset where the aircraft is, unless set always on or off.
   const night = nightSetting === 'on' || (nightSetting === 'auto' && !!fix && isAfterSunset(new Date(fix.at), fix.lat, fix.lon));
@@ -984,9 +1053,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const here = fix && airspacesNow ? airspacesHere(airspacesNow, fix, fix.altFt) : null;
   const sweden = fix ? swedenControlAt(fix.lat, fix.lon) : null;
   // The next controlled airspace within 10 NM, along the route or straight to the Direct-to field.
-  const routeCrossings = React.useMemo(() => crossingsAlong(flown, airspacesNow ?? []), [flown, airspacesNow]);
+  const routeCrossings = React.useMemo(() => crossingsAlong(navRoute, airspacesNow ?? []), [navRoute, airspacesNow]);
   // Without a route: straight ahead on the track.
-  const ahead10 = fix && flown.length === 0 && fix.trackDeg != null
+  const ahead10 = fix && navRoute.length === 0 && fix.trackDeg != null
     ? [{ code: 'here', lat: fix.lat, lon: fix.lon }, { code: 'ahead', ...pointAhead(fix, fix.trackDeg, NEXT_AIRSPACE_NM) }] : null;
   const insideIds = new Set((here?.inside ?? []).map(a => a.id));
   // A prohibited, restricted or danger area within 3 minutes, straight ahead or on the turn being flown:
@@ -1006,7 +1075,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const [calledId, setCalledId] = React.useState<string | null>(null);
   React.useEffect(() => { if (!callId) setCalledId(null); }, [callId]);
   // To the arrival along the route: the fuel there, and whether it's before the end of daylight.
-  const flownNm = React.useMemo(() => routeLengthNm(flown), [flown]);
+  const flownNm = React.useMemo(() => routeLengthNm(navRoute), [navRoute]);
   const toGoNm = leg ? Math.max(0, flownNm - leg.alongNm) : null;
   const fuelNow = fix && fuel ? fuelState(fuel, blockLog.takeoffAt, fix.at, toGoNm, fix.speedKt) : null;
   const fuelLow = !!fuelNow && !!fuel && (fuelNow.minutesToReserve <= FUEL_WARN_MIN
@@ -1253,13 +1322,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     const elevation = target ? (target as { elevationFt?: number | null }).elevationFt : null;
     return {
       runway,
-      fd: showFd && vertical && !directTo ? flightDirector(flown, vertical, f) : null,
+      fd: showFd && vertical && !directTo && !dto ? flightDirector(flown, vertical, f) : null,
       ground: eye && groundCover && cover ? groundPicture(eye, cover, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [],
       obstacles: eye && showObstacle && obstaclesHere ? obstaclesSeen(eye, obstaclesHere.obstacles, OBSTACLE_MARGIN_FT) : [],
       traffic: eye && showTraffic ? trafficSeen(eye, traffic) : [],
       waypoint: eye && target ? waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel) : null,
     };
-  }, [landingOnHorizon, takeoffOnHorizon, showFd, vertical, directTo, flown, groundCover, cover, terrain, groundFt,
+  }, [landingOnHorizon, takeoffOnHorizon, showFd, vertical, directTo, dto, flown, groundCover, cover, terrain, groundFt,
     showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel]);
   // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
   // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
@@ -1516,8 +1585,17 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               {vsText(fix?.vsFpm)}
             </span>
           </div>
-          <div className={`${cell} ${directTo ? (diverting ? '!bg-sky-900' : '!bg-red-900') : ''}`}>
-            <span className={small}>{directTo ? (diverting ? 'Divert to' : 'Direct to') : 'Next'} {targetLabel}</span>
+          <div className={`${cell} ${directTo ? (diverting ? '!bg-sky-900' : '!bg-red-900') : dto ? '!bg-fuchsia-950' : ''}`}>
+            <span className="flex items-center gap-1">
+              <span className={small}>{directTo ? (diverting ? 'Divert to' : 'Direct to') : dto && leg?.index === 0 ? 'D→' : 'Next'} {targetLabel}</span>
+              {!directTo && (
+                <button type="button" aria-label="Direct to" aria-expanded={sheet === 'dto'} data-testid="dto-button"
+                  className={`shrink-0 rounded px-1.5 text-xs font-bold leading-5 ${dto ? 'bg-fuchsia-600 text-white' : 'bg-slate-800 text-fuchsia-300 hover:bg-slate-700'}`}
+                  onClick={() => setSheet(sheet === 'dto' ? null : 'dto')}>
+                  D→
+                </button>
+              )}
+            </span>
             <span className={big}>{toTarget ? `${nmText(toTarget.nm)} NM` : '-'}</span>
             <span className="text-xs tabular-nums text-slate-300">
               {toTarget ? `${pad3(toTarget.deg)}°T · ${eteText(toTarget.nm, fix?.speedKt ?? null)}` : ''}
@@ -1864,8 +1942,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         {!sheet && <div className="order-4 hidden lg:landscape:block lg:landscape:flex-1"/>}
         {sheet === 'freq' && (
           <Sheet title="Frequencies" onClose={() => setSheet(null)}>
-            <FrequencyList route={trip ? flown : (ahead10 ?? [])} airspaces={airspacesNow} swedenControl={swedenControl}
-              alongNm={trip ? leg?.alongNm ?? null : 0}/>
+            <FrequencyList route={navRoute.length > 1 ? navRoute : (ahead10 ?? [])} airspaces={airspacesNow} swedenControl={swedenControl}
+              alongNm={navRoute.length > 1 ? leg?.alongNm ?? null : 0}/>
           </Sheet>
         )}
         {sheet === 'end' && (
@@ -1877,6 +1955,18 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                 : trackName(nearest[0]?.airport.code ?? 'GPS', 'free flight', trailRef.current[0]?.at ?? Date.now())}
               onDone={() => { void uploader.current?.end(); clearFlightId(); clearTrack(); clearBlockLog(); clearNavSession(); exit(); }}
               onKeepFlying={() => setSheet(null)}/>
+          </Sheet>
+        )}
+        {sheet === 'dto' && (
+          <Sheet title="Direct to" onClose={() => setSheet(null)}>
+            <DirectToSearch points={dtoPoints} here={fix}
+              routeAhead={(() => {
+                const planned = fix && flown.length > 1 ? activeLeg(flown, fix) : null;
+                const from = planned ? planned.index + 1 : 1;
+                return flown.map((a, i) => ({ kind: 'route' as const, code: flownLabels[i], name: a.name !== flownLabels[i] ? a.name : '', lat: a.lat, lon: a.lon, index: i }))
+                  .slice(from);
+              })()}
+              active={dto?.point ?? null} onPick={pickDto} onCancel={() => { setDto(null); setSheet(null); }}/>
           </Sheet>
         )}
         {sheet === 'divert' && (
@@ -2106,7 +2196,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         )}
         {horizonOn && fix && (() => {
           const attitude = (scale: number) => (
-            <LiveAttitude fix={fix} turnDps={turnDps} scale={scale} timeScale={started === 'demo' ? DEMO_SPEEDUP : 1} picture={horizonAt}/>
+            <LiveAttitude fix={fix} turnDps={turnDps} scale={scale} timeScale={started === 'demo' ? demoSpeed : 1} picture={horizonAt}/>
           );
           return horizonMain ? (
             <>
@@ -2165,7 +2255,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               known[known.length - 1], known.join(' · '), 'block-times'));
           }
           if (started === 'demo') {
-            items.push(item('demo', 'bg-sky-600 text-white', <Play className={icon}/>, `${DEMO_SPEEDUP}×`, `DEMO FLIGHT (${DEMO_SPEEDUP}× speed)`));
+            items.push(item('demo', 'bg-sky-600 text-white', <Play className={icon}/>, `${demoSpeed}×`, `DEMO FLIGHT (${demoSpeed}× speed)`));
           }
           return (
             <div className="pointer-events-none absolute left-2 top-2 z-[1000] flex flex-col items-start gap-1 text-xs">
@@ -2174,6 +2264,16 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                 className="pointer-events-auto flex flex-col items-start gap-1 text-left">
                 {items}
               </button>
+              {started === 'demo' && (
+                <div role="group" aria-label="Demo speed" className="pointer-events-auto flex overflow-hidden rounded bg-slate-900/80 font-semibold">
+                  {DEMO_SPEEDS.map(v => (
+                    <button key={v} type="button" aria-pressed={demoSpeed === v} onClick={() => setDemoSpeed(v)}
+                      className={`px-2 py-0.5 tabular-nums ${demoSpeed === v ? 'bg-sky-600 text-white' : 'text-slate-200 hover:bg-slate-700'}`}>
+                      {v}×
+                    </button>
+                  ))}
+                </div>
+              )}
               {fix?.accuracyM != null && fix.accuracyM > 50 && <span className="rounded bg-red-700 px-1.5 py-0.5 text-white">GPS ±{Math.round(fix.accuracyM)} m</span>}
             </div>
           );
@@ -2291,7 +2391,7 @@ const EndFlight: React.FC<{
   };
   return (
     <div className="space-y-3 text-sm">
-      {demo && <p className="rounded bg-sky-900 px-2 py-1 text-xs">Demo flight: its times run 4× fast, and it isn&apos;t saved.</p>}
+      {demo && <p className="rounded bg-sky-900 px-2 py-1 text-xs">Demo flight: its times run faster than the clock, and it isn&apos;t saved.</p>}
       <TimesTable times={times} dark/>
       <p className="tabular-nums text-slate-300">{nmText(stats.nm)} NM flown, {points.length} points. Times from the GPS: check them against the tech log.</p>
       <div className="flex flex-wrap gap-2">

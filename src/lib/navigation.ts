@@ -316,7 +316,12 @@ export interface DemoPlan {
   climbKt: number;
   climbFpm: number;
   approachKt: number;
+  /** The path's last this many NM are along the runway, past the threshold: the landing roll. */
+  rolloutNm?: number;
 }
+
+/** The landing roll braking from the approach speed to a stop, NM. */
+export const demoRolloutNm = (approachKt: number) => (approachKt * (approachKt / BRAKE_KT_S)) / 2 / 3600;
 
 export interface DemoState {
   nm: number;
@@ -336,7 +341,9 @@ const toward = (v: number, target: number, step: number) => (v < target ? Math.m
  * approach, slowing to the approach speed down a DEMO_APPROACH_DEG path, and braking to a stop.
  */
 export function demoStep(st: DemoState, dtS: number, plan: DemoPlan): DemoState {
-  const left = plan.totalNm - st.nm;
+  // To the touchdown, at the threshold.
+  const touchdownNm = plan.totalNm - (plan.rolloutNm ?? 0);
+  const left = touchdownNm - st.nm;
   const approachNm = (DEMO_CIRCUIT_FT) / APPROACH_FT_PER_NM;
   let { kt, altFt, phase } = st;
   let vsFpm = 0;
@@ -377,7 +384,7 @@ export function demoStep(st: DemoState, dtS: number, plan: DemoPlan): DemoState 
   }
   }
   const nm = Math.min(plan.totalNm, st.nm + (kt * dtS) / 3600);
-  if (phase !== 'roll' && phase !== 'landed' && nm >= plan.totalNm) { phase = 'landed'; altFt = plan.arrFt; vsFpm = 0; }
+  if (phase !== 'roll' && phase !== 'landed' && nm >= touchdownNm) { phase = 'landed'; altFt = plan.arrFt; vsFpm = 0; }
   return { nm, altFt, kt, vsFpm, phase };
 }
 
