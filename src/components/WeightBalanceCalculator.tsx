@@ -1461,6 +1461,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
             cruiseAltFt={altitudeFt}
             climb={vyKt > 0 && validRate(climbRates.climbFpm) ? { fpm: climbRates.climbFpm, kt: vyKt } : null}
             approachKt={perf?.approachSpeedNormal ? Math.round(perf.speedUnit === 'MPH' ? perf.approachSpeedNormal * MPH_TO_KT : perf.approachSpeedNormal) : null}
+            maxCrosswindKt={aircraft.performance.maxDemoCrosswind || null}
             signedIn={userId !== null}
             landingRunway={chosenRunway}
             fuel={navFuel}

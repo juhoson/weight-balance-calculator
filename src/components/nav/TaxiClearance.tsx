@@ -1,5 +1,6 @@
 import React from 'react';
 import type { AirportLayout } from '../../lib/airportLayout';
+import type { RunwayWindCheck } from '../../lib/wind';
 import { apronChoices, fieldNames, parseClearance, taxiRoute, type LatLon, type TaxiClearance as Clearance, type TaxiRoute } from '../../lib/taxiRoute';
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   suggested: string;
   onShow: (text: string, route: TaxiRoute) => void;
   onClear: () => void;
+  /** The METAR's wind on a runway here, when worth saying (a tailwind, a strong crosswind). */
+  windCheck?: (runway: string) => RunwayWindCheck | null;
 }
 
 const m = (v: number) => (v < 1000 ? `${Math.round(v / 10) * 10} m` : `${(v / 1000).toFixed(1)} km`);
@@ -23,7 +26,7 @@ export function clearanceText(c: Clearance, route: TaxiRoute | null): string {
 }
 
 /** Type in the taxi clearance (or tap the taxiways in order): its route is found on the field's map and shown before it's used. */
-const TaxiClearance: React.FC<Props> = ({ code, layout, from, current, suggested, onShow, onClear }) => {
+const TaxiClearance: React.FC<Props> = ({ code, layout, from, current, suggested, onShow, onClear, windCheck }) => {
   const [text, setText] = React.useState(current ?? '');
   const names = React.useMemo(() => fieldNames(layout), [layout]);
   const clearance = React.useMemo(() => parseClearance(text ? text : '', layout), [text, layout]);
@@ -69,6 +72,16 @@ const TaxiClearance: React.FC<Props> = ({ code, layout, from, current, suggested
           {!clearance.to && text.trim() && <p className="text-xs text-slate-300">No destination given: to {suggested.replace(/^HP /, 'holding point ').toLowerCase()}.</p>}
           {!route && <p className="text-xs text-amber-100">These taxiways don&apos;t join up on the map from here{withTo.to ? ' to there' : ''}: check the order, or the chart.</p>}
           {route?.crosses.map(r => <p key={r} className="text-xs font-semibold text-amber-200">Crosses RWY {r}: hold short and get a clearance to cross.</p>)}
+          {(() => {
+            const rwy = route && /\bRWY (\d{2}[LRC]?)$/.exec(route.endName)?.[1];
+            const check = rwy && windCheck ? windCheck(rwy) : null;
+            return check && (
+              <p className={`mt-1 rounded px-2 py-1 text-xs font-semibold ${check.level === 'warning' ? 'bg-red-700 text-white' : 'bg-amber-600/90 text-white'}`}
+                role={check.level === 'warning' ? 'alert' : 'status'} data-testid="taxi-wind">
+                RWY {rwy}: {check.text}
+              </p>
+            );
+          })()}
           {route?.holdGuessed && <p className="text-xs text-slate-300">No holding position mapped there: the line stops about 75 m from the runway. Stop at the marking.</p>}
         </div>
       )}

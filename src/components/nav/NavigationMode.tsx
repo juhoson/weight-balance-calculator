@@ -41,7 +41,7 @@ import { departureClimbLabel, DEPARTURE_TURN_FT } from '../../lib/departure';
 import { useDeparturePlan } from '../../lib/useDeparturePlan';
 import Hud from './Hud';
 import { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
-import { finalWind, onFinal } from '../../lib/wind';
+import { finalWind, onFinal, runwayWindCheck } from '../../lib/wind';
 import { surfaceWords } from '../../lib/runwaySurface';
 import { useGroundNear } from '../../lib/useGroundNear';
 import { countUse } from '../../lib/usage';
@@ -92,6 +92,8 @@ export interface NavigationModeProps {
   climb?: { fpm: number; kt: number } | null;
   /** The aircraft's approach speed, kt (the demo's final approach). */
   approachKt?: number | null;
+  /** The aircraft's demonstrated crosswind, kt: a stronger one on the runway is warned of. */
+  maxCrosswindKt?: number | null;
   /** Signed in: a flight flown with GPS can be saved to the account when it ends. */
   signedIn?: boolean;
   /** A GPS flight in progress before the page reloaded: offered to carry on, with what it had loaded. */
@@ -388,7 +390,7 @@ export function emergencyTrackText(s: EmergencyState, now = Date.now()): string 
 }
 
 const NavigationMode: React.FC<NavigationModeProps> = ({
-  trip, airspaces, airspacesFetchedAt = null, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, climb = null, approachKt = null, signedIn = false, resumed, profile = null, landingRunway = null, fuel = null, registration = null, onClose,
+  trip, airspaces, airspacesFetchedAt = null, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, climb = null, approachKt = null, maxCrosswindKt = null, signedIn = false, resumed, profile = null, landingRunway = null, fuel = null, registration = null, onClose,
 }) => {
   const { user } = useAuth();
   const termsAccepted = !!user && ((user.navTermsVersion ?? 0) >= NAV_TERMS_VERSION || acceptedHere(user.id));
@@ -1289,6 +1291,19 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const windOnFinal = finalTo
     ? finalWind(arrivalMetar, courseDeg(finalTo.start.lat, finalTo.start.lon, finalTo.end.lat, finalTo.end.lon)) : null;
   const metarAgeMin = arrivalMetar?.observedAt && fix ? (fix.at - Date.parse(arrivalMetar.observedAt)) / 60_000 : null;
+  // The wind on the runway in use: a tailwind or a crosswind beyond the aircraft's, before the takeoff
+  // (the cleared runway may not be the wind's) and on the way in.
+  const departureMetar = trip?.points?.find(p => p.role === 'DEPARTURE')?.metar ?? null;
+  const ageOf = (m: typeof arrivalMetar) => (m?.observedAt && fix ? (fix.at - Date.parse(m.observedAt)) / 60_000 : null);
+  const departureWind = (runway: string) => {
+    const r = trip?.departure.runways?.find(x => x.le === runway || x.he === runway);
+    const heading = r ? (r.le === runway ? r.leHeadingTrue : r.heHeadingTrue) : null;
+    return heading == null ? null : runwayWindCheck(departureMetar, heading, 'takeoff', maxCrosswindKt, ageOf(departureMetar));
+  };
+  const takeoffWind = takeoff && fix && trip && blockLog.takeoffAt == null && (fix.speedKt ?? 0) < 40
+    && distanceNm(fix.lat, fix.lon, trip.departure.lat, trip.departure.lon) <= 3
+    ? runwayWindCheck(departureMetar, takeoff.headingDeg, 'takeoff', maxCrosswindKt, ageOf(departureMetar)) : null;
+  const landingWind = arrival ? runwayWindCheck(arrivalMetar, arrival.landing.headingDeg, 'landing', maxCrosswindKt, metarAgeMin) : null;
   // One tank at a time: switched every half hour on a flight of an hour or more.
   const [tankSwitchedAt, setTankSwitchedAt] = React.useState<number | null>(null);
   const toGoMinutes = etaAt != null && fix ? (etaAt - fix.at) / 60_000 : null;
@@ -2021,6 +2036,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <button type="button" className="ml-auto rounded bg-slate-600 px-2 py-0.5 text-xs font-semibold" onClick={() => setQnhSet(true)}>Set</button>
           </div>
         )}
+        {takeoff && takeoffWind && (
+          <div role={takeoffWind.level === 'warning' ? 'alert' : 'status'} aria-label="Takeoff wind" data-testid="takeoff-wind"
+            className={`order-2 px-3 py-1 text-sm font-semibold text-white ${takeoffWind.level === 'warning' ? 'bg-red-700' : 'bg-amber-600'}`}>
+            Takeoff RWY {takeoff.runway}: {takeoffWind.text}
+          </div>
+        )}
         {finalTo && windOnFinal && arrivalMetar && (
           <div role="status" aria-label="Wind on final" data-testid="final-wind"
             className="order-2 flex flex-wrap items-baseline gap-x-2 bg-slate-700 px-3 py-1 text-sm">
@@ -2118,6 +2139,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                   {' '}Still the one? Check the ATIS or the wind sock.
                 </span>}
               </p>
+              {landingWind && (
+                <p className={`mt-1 rounded px-2 py-1 text-xs font-semibold text-white ${landingWind.level === 'warning' ? 'bg-red-700' : 'bg-amber-600/90'}`} data-testid="landing-wind">
+                  RWY {arrival.landing.runway}: {landingWind.text}
+                </p>
+              )}
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {landingChoices.map(o => {
                   const current = o.runway === arrival.landing.runway;
@@ -2192,7 +2218,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               suggested={blockLog.landingAt != null || (trip && taxiField?.code === trip.arrival.code && taxiField?.code !== trip.departure.code)
                 ? parkAt : takeoff ? `HP RWY ${takeoff.runway}` : parkAt}
               onShow={(text, route) => { setTaxi({ code: taxiField?.code ?? taxi?.code ?? '', text, route }); setFollow(true); setSheet(null); }}
-              onClear={() => { setTaxi(null); setSheet(null); }}/>
+              onClear={() => { setTaxi(null); setSheet(null); }}
+              windCheck={trip && (taxiField?.code ?? taxi?.code) === trip.departure.code ? departureWind : undefined}/>
           </Sheet>
         )}
         {sheet === 'dto' && (

@@ -143,3 +143,50 @@ export function finalWind(metar: Metar | null, headingTrue: number): FinalWind |
     gustCrossKt: metar.gustKt ? Math.round(Math.abs(components(metar.windDirTrue, metar.gustKt, headingTrue).cross)) : null,
   };
 }
+
+/** A tailwind from this, kt, is noted (less is as good as calm) ... */
+export const TAILWIND_NOTE_KT = 3;
+/** ... and from this a warning: the usual limit in light aircraft manuals (the DA40's, a C172's). */
+export const TAILWIND_LIMIT_KT = 10;
+/** A METAR older than this, minutes, is said to be. */
+const METAR_OLD_MIN = 60;
+
+export interface RunwayWindCheck {
+  /** caution: worth knowing (a tailwind, a variable wind); warning: beyond a usual limit or the aircraft's. */
+  level: 'caution' | 'warning';
+  /** "6 kt tailwind (METAR 020° 6 kt): a longer takeoff run, check the POH." */
+  text: string;
+}
+
+/**
+ * The METAR's wind against a runway about to be used (cleared to take off on, or to land on): a note
+ * for a tailwind or a variable wind, a warning for a tailwind at the usual limit or a crosswind beyond
+ * the aircraft's demonstrated one. The gusts count. Null when there is nothing to say.
+ */
+export function runwayWindCheck(metar: Metar | null, headingTrue: number, use: 'takeoff' | 'landing',
+  maxCrossKt?: number | null, ageMin?: number | null): RunwayWindCheck | null {
+  const w = finalWind(metar, headingTrue);
+  if (!w || w.kt === 0) return null;
+  const wind = `${w.dirTrue == null ? 'VRB' : `${String(Math.round(w.dirTrue)).padStart(3, '0')}°`} ${w.kt}${w.gustKt ? `G${w.gustKt}` : ''} kt`;
+  const old = ageMin != null && ageMin > METAR_OLD_MIN ? `, ${Math.round(ageMin)} min old` : '';
+  const said = `(METAR ${wind}${old})`;
+  const run = use === 'takeoff' ? 'takeoff run' : 'landing roll';
+  if (w.dirTrue == null) {
+    return w.kt >= TAILWIND_NOTE_KT ? { level: 'caution', text: `Variable wind ${said}: check the windsock.` } : null;
+  }
+  // The tailwind, and in the gusts (a gust from behind is a tailwind too).
+  const gustHead = w.gustKt ? Math.round((w.headKt * w.gustKt) / w.kt) : w.headKt;
+  const tail = Math.max(0, -w.headKt, -gustHead);
+  const cross = Math.max(w.crossKt, w.gustCrossKt ?? 0);
+  const out: RunwayWindCheck[] = [];
+  if (tail >= TAILWIND_LIMIT_KT) {
+    out.push({ level: 'warning', text: `${tail} kt tailwind ${said}: at or above the usual ${TAILWIND_LIMIT_KT} kt limit. Ask for another runway or check the POH.` });
+  } else if (tail >= TAILWIND_NOTE_KT) {
+    out.push({ level: 'caution', text: `${tail} kt tailwind ${said}: a longer ${run}, check the POH.` });
+  }
+  if (maxCrossKt && maxCrossKt > 0 && cross > maxCrossKt) {
+    out.push({ level: 'warning', text: `${cross} kt crosswind ${said}: above the aircraft's demonstrated ${maxCrossKt} kt.` });
+  }
+  if (out.length === 0) return null;
+  return { level: out.some(o => o.level === 'warning') ? 'warning' : 'caution', text: out.map(o => o.text).join(' ') };
+}

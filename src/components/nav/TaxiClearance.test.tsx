@@ -26,3 +26,12 @@ it('no destination typed: the suggested one; taxiways that don\'t join up can\'t
   expect(screen.getByText('Not on the map here: Q.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Show the route' })).toBeDisabled();
 });
+
+it('says when the runway the clearance goes to has the wind from behind', () => {
+  const windCheck = jest.fn((rwy: string) => (rwy === '19' ? { level: 'caution' as const, text: '6 kt tailwind (METAR 020° 6 kt): a longer takeoff run, check the POH.' } : null));
+  render(<TaxiClearance code="ESOW" layout={esow as AirportLayout} from={apron} current={null} suggested="HP RWY 19" onShow={jest.fn()} onClear={jest.fn()} windCheck={windCheck}/>);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Taxi clearance' }), { target: { value: 'A B HP RWY 19' } });
+  expect(screen.getByTestId('taxi-wind')).toHaveTextContent('RWY 19: 6 kt tailwind (METAR 020° 6 kt): a longer takeoff run, check the POH.');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Taxi clearance' }), { target: { value: 'A B APRON' } });
+  expect(screen.queryByTestId('taxi-wind')).toBeNull();
+});

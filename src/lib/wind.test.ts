@@ -1,4 +1,4 @@
-import { components, finalWind, flightMinutes, onFinal, runwayWinds, isGrass, seasonalRunways } from './wind';
+import { runwayWindCheck, components, finalWind, flightMinutes, onFinal, runwayWinds, isGrass, seasonalRunways } from './wind';
 import type { Metar, Runway } from '../types/route';
 
 const metar = (dir: number | null, kt: number, gust: number | null = null): Metar => ({
@@ -90,5 +90,28 @@ describe('on final', () => {
     expect(finalWind(m(null, 4), 0)).toMatchObject({ dirTrue: null, kt: 4 });
     expect(finalWind(m(null, null), 0)).toBeNull();
     expect(finalWind(null, 0)).toBeNull();
+  });
+});
+
+describe('runwayWindCheck', () => {
+  const m = (dir: number | null, kt: number, gust: number | null = null) => ({
+    station: 'ESOW', raw: '', observedAt: null, flightCategory: null, windDirTrue: dir, windVariable: dir == null, windKt: kt, gustKt: gust,
+    visibilityM: null, ceilingFt: null, tempC: null, dewpointC: null, qnhHpa: null,
+  });
+  it('nothing into the wind, or with a light tailwind', () => {
+    expect(runwayWindCheck(m(200, 6), 190, 'takeoff', 20)).toBeNull();
+    expect(runwayWindCheck(m(20, 2), 190, 'takeoff', 20)).toBeNull();
+    expect(runwayWindCheck(m(20, 0), 190, 'takeoff', 20)).toBeNull();
+  });
+  it('a tailwind: noted from 3 kt, a warning from 10 kt (the gusts count)', () => {
+    expect(runwayWindCheck(m(20, 6), 190, 'takeoff', 20)).toEqual({ level: 'caution', text: '6 kt tailwind (METAR 020° 6 kt): a longer takeoff run, check the POH.' });
+    expect(runwayWindCheck(m(10, 12), 190, 'landing', 20)?.level).toBe('warning');
+    expect(runwayWindCheck(m(20, 6, 12), 190, 'landing', 20)).toMatchObject({ level: 'warning', text: expect.stringMatching(/^12 kt tailwind \(METAR 020° 6G12 kt\)/) });
+  });
+  it('a crosswind beyond the aircraft\'s demonstrated one; a variable wind; an old METAR said to be', () => {
+    expect(runwayWindCheck(m(100, 22), 190, 'takeoff', 20)).toMatchObject({ level: 'warning', text: expect.stringContaining('22 kt crosswind (METAR 100° 22 kt): above the aircraft\'s demonstrated 20 kt.') });
+    expect(runwayWindCheck(m(100, 22), 190, 'takeoff', null)).toBeNull();
+    expect(runwayWindCheck(m(null, 5), 190, 'takeoff', 20)).toEqual({ level: 'caution', text: 'Variable wind (METAR VRB 5 kt): check the windsock.' });
+    expect(runwayWindCheck(m(20, 6), 190, 'takeoff', 20, 95)?.text).toContain('(METAR 020° 6 kt, 95 min old)');
   });
 });
