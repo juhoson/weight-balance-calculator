@@ -87,6 +87,16 @@ describe('loadAirportLayout', () => {
     fetchMock.mockRejectedValue(new Error('offline'));
     expect(await loadAirportLayout('ESSB')).toEqual(layout);
   });
+
+  it('a copy from before aprons drawn as multipolygons were read is fetched again (and kept offline meanwhile)', async () => {
+    localStorage.setItem('airportLayout.v1.ESSB', JSON.stringify({ at: Date.now(), layout }));
+    const newer = { ...layout, features: [...layout.features, f('apron', [[59, 17], [59, 17.001], [59.001, 17]], { ref: '2' })] };
+    fetchMock.mockResolvedValue(newer);
+    expect(await loadAirportLayout('ESSB')).toEqual(newer);
+    forgetAirportLayouts();
+    expect(await loadAirportLayout('ESSB')).toEqual(newer);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('keepLoadingLayouts', () => {

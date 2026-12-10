@@ -20,7 +20,7 @@ import { fixesAiracText, fixesIn, fixesNear, fixesOutOfDate } from '../../lib/sw
 import { directRoute, type DtoPoint } from '../../lib/directTo';
 import DirectToSearch from './DirectToSearch';
 import TaxiClearance from './TaxiClearance';
-import { demoClearance, demoParking, parseClearance, taxiProgress, taxiRoute, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
+import { arrivalApron, demoClearance, demoParking, parseClearance, taxiProgress, taxiRoute, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
 import { NAVAIDS, navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
 import { useEmergencyTrack, useVoiceWarnings } from '../../lib/settings';
@@ -677,7 +677,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         const here = positionAlong(path, st.nm);
         if (now - stoppedAt >= DEMO_CLEARANCE_MS && layout && sheetRef.current !== 'taxi') {
           cleared = true;
-          const text = demoClearance(layout, [here.lat, here.lon]);
+          // To the field's usual apron (Västerås: apron 4), else the nearest.
+          const text = demoClearance(layout, [here.lat, here.lon], parseClearance(arrivalApron(trip.arrival.code, layout), layout).to ?? { kind: 'apron' });
           const route = text ? taxiRoute(layout, [here.lat, here.lon], parseClearance(text, layout)) : null;
           if (text && route) setTaxi({ code: trip.arrival.code, text, route });
         }
@@ -1206,6 +1207,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     }
     return best;
   }, [fix, layouts]);
+  // Where to park after landing: the field's usual apron (Västerås: apron 4, GA), else the nearest.
+  const parkAt = taxiField ? arrivalApron(taxiField.code, taxiField.layout) : 'APRON';
   const taxiAt = taxi && fix ? taxiProgress(taxi.route, [fix.lat, fix.lon]) : null;
   // Taking off (or flying away): the taxi route has done its job.
   const tooFastForTaxi = !!fix && (fix.speedKt ?? 0) > TAXI_MAX_KT + 5;
@@ -2174,7 +2177,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               layout={(taxiField?.layout ?? (taxi ? layouts[taxi.code] : null)) as AirportLayout}
               from={[fix.lat, fix.lon]} current={taxi?.text ?? null}
               suggested={blockLog.landingAt != null || (trip && taxiField?.code === trip.arrival.code && taxiField?.code !== trip.departure.code)
-                ? 'APRON' : takeoff ? `HP RWY ${takeoff.runway}` : 'APRON'}
+                ? parkAt : takeoff ? `HP RWY ${takeoff.runway}` : parkAt}
               onShow={(text, route) => { setTaxi({ code: taxiField?.code ?? taxi?.code ?? '', text, route }); setFollow(true); setSheet(null); }}
               onClear={() => { setTaxi(null); setSheet(null); }}/>
           </Sheet>

@@ -11,7 +11,8 @@ export type LatLon = [number, number];
 export type TaxiDestination =
   | { kind: 'runway'; runway: string }
   | { kind: 'hold'; name: string }
-  | { kind: 'apron' };
+  /** `ref`: that apron ("4"), else the nearest. */
+  | { kind: 'apron'; ref?: string };
 
 export interface TaxiClearance {
   /** The taxiways, in order, as the field's map names them. */
@@ -47,19 +48,44 @@ export const taxiwayName = (ref: string | null) => (ref ? ref.replace(/^(apron\s
 /** A holding position's name without "HP": "HP LY" is LY. */
 const holdName = (ref: string | null) => (ref ? ref.replace(/^(hp|holding\s+point)\s+/i, '').trim().toUpperCase() : null);
 
+/** An apron's name as on the map: "Apron 4" and "4" are 4. */
+const apronName = (ref: string | null) => (ref ? ref.replace(/^(apron|platta|stand)\s+/i, '').trim().toUpperCase() : null);
+
+/**
+ * Where to park at a field, when the map can't say: the apron light aircraft use first (suggested
+ * after landing), then the others worth a chip, each with what it is.
+ */
+export const FIELD_APRONS: Record<string, Array<{ ref: string; label: string }>> = {
+  ESOW: [{ ref: '4', label: 'GA' }, { ref: '2', label: 'flight museum' }],
+};
+
+/** The field's aprons for chips: the known ones first, with what they are, then the rest of those on the map. */
+export function apronChoices(code: string, layout: AirportLayout): Array<{ ref: string; label: string | null }> {
+  const onMap = fieldNames(layout).aprons;
+  const known = (FIELD_APRONS[code.toUpperCase()] ?? []).filter(a => onMap.includes(a.ref));
+  return [...known, ...onMap.filter(r => !known.some(k => k.ref === r)).map(ref => ({ ref, label: null }))];
+}
+
+/** Where to taxi after landing, as words: the field's usual apron when the map has it ("APRON 4"), else the nearest. */
+export function arrivalApron(code: string, layout: AirportLayout | null): string {
+  const first = layout ? apronChoices(code, layout)[0] : undefined;
+  return first && FIELD_APRONS[code.toUpperCase()]?.some(a => a.ref === first.ref) ? `APRON ${first.ref}` : 'APRON';
+}
+
 /** The names a field's taxiways and holding positions go by, sorted as a person would (A, B, … W1, W2, … W10). */
-export function fieldNames(layout: AirportLayout): { taxiways: string[]; holds: string[]; runways: string[] } {
+export function fieldNames(layout: AirportLayout): { taxiways: string[]; holds: string[]; runways: string[]; aprons: string[] } {
   const sort = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
   const uniq = (xs: Array<string | null>) => Array.from(new Set(xs.filter((x): x is string => !!x))).sort(sort);
   return {
     taxiways: uniq(layout.features.filter(f => f.kind === 'taxiway').map(f => taxiwayName(f.ref))),
     holds: uniq(layout.features.filter(f => f.kind === 'holding').map(f => holdName(f.ref))),
     runways: uniq(layout.features.filter(f => f.kind === 'runway').flatMap(f => (f.ref ?? '').split('/').map(s => s.trim().toUpperCase()))),
+    aprons: uniq(layout.features.filter(f => f.kind === 'apron').map(f => apronName(f.ref))),
   };
 }
 
 const FILLER = new Set(['TAXI', 'VIA', 'TO', 'AND', 'THEN', 'ON', 'ONTO', 'INTO', 'OF', 'THE', 'LEFT', 'RIGHT', 'VACATE', 'CONTINUE', 'FOLLOW', 'EXPECT', 'REPORT']);
-const APRON = /\b(APRON|STAND|PARKING|GA|PLATTA|FORPLATS)\b/;
+const APRON = /\b(APRON|STAND|PARKING|GA|PLATTA|FORPLATS)\b(?:\s+(\w+))?/;
 
 /**
  * What a clearance as written says: "A E C holding point RWY 01", "via Y, Y4 to apron", "W2 via U, W".
@@ -70,8 +96,11 @@ export function parseClearance(text: string, layout: AirportLayout): TaxiClearan
   const names = fieldNames(layout);
   const taxiways = new Set(names.taxiways), holds = new Set(names.holds), runways = new Set(names.runways);
   const upper = text.toUpperCase().replace(/[,;.→>]+/g, ' ').replace(/\s+/g, ' ').trim();
-  let to: TaxiDestination | null = APRON.test(upper) ? { kind: 'apron' } : null;
-  const words = upper.replace(APRON, ' ').split(' ').filter(Boolean);
+  // "Apron 4", "platta 4": that apron, when the field has one by that name; else the nearest.
+  const apron = upper.match(APRON);
+  const apronRef = apron?.[2] && names.aprons.includes(apron[2]) ? apron[2] : undefined;
+  let to: TaxiDestination | null = apron ? (apronRef ? { kind: 'apron', ref: apronRef } : { kind: 'apron' }) : null;
+  const words = (apron ? upper.replace(apron[0], apronRef ? ' ' : ` ${apron[2] ?? ''} `) : upper).split(' ').filter(Boolean);
   const via: string[] = [], unknown: string[] = [];
   let holdNext = false;
   for (let i = 0; i < words.length; i++) {
@@ -307,11 +336,12 @@ export function taxiRoute(layout: AirportLayout, from: LatLon, clearance: TaxiCl
     end = pick(i => (toRunway(i) < (rwy.f.widthM ?? 30) / 2 + 15 ? 0 : 1e6 + toRunway(i) * 100) + dist(g.at[i], rwy.threshold) + cost[last + i] * 0.05);
     endName = `holding point RWY ${to.runway}`;
   } else if (to?.kind === 'apron') {
-    const aprons = layout.features.filter(f => f.kind === 'apron' && f.points.length >= 3);
+    const all = layout.features.filter(f => f.kind === 'apron' && f.points.length >= 3);
+    const aprons = to.ref ? all.filter(f => apronName(f.ref) === to.ref) : all;
     const toApron = (p: LatLon) => Math.min(...aprons.map(a => (pointInPolygon(p, a.points) ? 0 : nearestOn(p, a.points)?.m ?? Infinity)));
     if (aprons.length === 0) return null;
     end = pick(i => cost[last + i] + toApron(g.at[i]) * 20);
-    endName = 'the apron';
+    endName = to.ref ? `apron ${to.ref}` : 'the apron';
   } else {
     end = pick(i => -cost[last + i]);
   }
@@ -482,15 +512,27 @@ export function taxiSeen(route: TaxiRoute, eye: { lat: number; lon: number; trac
 export function demoClearance(layout: AirportLayout, from: LatLon, to: TaxiDestination = { kind: 'apron' }): string | null {
   const named = (r: TaxiRoute) => r.refs.filter((x): x is string => !!x && !x.startsWith('RWY'))
     .filter((x, i, all) => x !== all[i - 1]);
+  // To a named apron: only a route that gets there (within a few metres of it), not one that stops short.
+  const target = to.kind === 'apron' && to.ref
+    ? layout.features.filter(f => f.kind === 'apron' && f.points.length >= 3 && apronName(f.ref) === to.ref) : null;
+  const gets = (r: TaxiRoute) => {
+    if (!target) return true;
+    const end = r.points[r.points.length - 1];
+    return target.some(a => pointInPolygon(end, a.points) || (nearestOn(end, a.points)?.m ?? Infinity) <= 40);
+  };
+  const names = fieldNames(layout).taxiways;
   let best: { r: TaxiRoute; via: string[] } | null = null;
-  for (const t of fieldNames(layout).taxiways) {
-    const r = taxiRoute(layout, from, { via: [t], to, unknown: [] });
-    const via = r ? named(r) : [];
-    if (r && r.lengthM > 30 && via.length && (!best || r.lengthM < best.r.lengthM)) best = { r, via };
-  }
+  const tryVia = (via: string[]) => {
+    const r = taxiRoute(layout, from, { via, to, unknown: [] });
+    const said = r ? named(r) : [];
+    if (r && r.lengthM > 30 && said.length && gets(r) && (!best || r.lengthM < best.r.lengthM)) best = { r, via: said };
+  };
+  names.forEach(t => tryVia([t]));
+  // None of one taxiway gets there: two.
+  if (!best && target) names.forEach(a => names.forEach(b => { if (a !== b) tryVia([a, b]); }));
   if (!best) return null;
-  const end = to.kind === 'runway' ? `HP RWY ${to.runway}` : to.kind === 'hold' ? `HP ${to.name}` : 'APRON';
-  return `${best.via.join(' ')} ${end}`;
+  const end = to.kind === 'runway' ? `HP RWY ${to.runway}` : to.kind === 'hold' ? `HP ${to.name}` : to.ref ? `APRON ${to.ref}` : 'APRON';
+  return `${(best as { via: string[] }).via.join(' ')} ${end}`;
 }
 
 /**
@@ -501,7 +543,7 @@ export function demoClearance(layout: AirportLayout, from: LatLon, to: TaxiDesti
 export function demoParking(layout: AirportLayout, near: LatLon, apronRef?: string | null): LatLon | null {
   const aprons = layout.features.filter(f => f.kind === 'apron' && f.points.length >= 3);
   if (aprons.length === 0) return null;
-  const named = apronRef ? aprons.find(a => (a.ref ?? '').trim().toUpperCase() === apronRef.trim().toUpperCase()) : undefined;
+  const named = apronRef ? aprons.find(a => apronName(a.ref) === apronRef.trim().toUpperCase()) : undefined;
   const apron = named ?? aprons.reduce((a, b) => ((nearestOn(near, a.points)?.m ?? Infinity) <= (nearestOn(near, b.points)?.m ?? Infinity) ? a : b));
   const ring = apron.points as LatLon[];
   const middle: LatLon = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];

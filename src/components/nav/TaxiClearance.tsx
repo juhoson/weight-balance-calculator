@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AirportLayout } from '../../lib/airportLayout';
-import { fieldNames, parseClearance, taxiRoute, type LatLon, type TaxiClearance as Clearance, type TaxiRoute } from '../../lib/taxiRoute';
+import { apronChoices, fieldNames, parseClearance, taxiRoute, type LatLon, type TaxiClearance as Clearance, type TaxiRoute } from '../../lib/taxiRoute';
 
 interface Props {
   code: string;
@@ -18,7 +18,7 @@ const m = (v: number) => (v < 1000 ? `${Math.round(v / 10) * 10} m` : `${(v / 10
 
 /** What the clearance is read as, in words. */
 export function clearanceText(c: Clearance, route: TaxiRoute | null): string {
-  const to = route?.endName ?? (c.to?.kind === 'runway' ? `holding point RWY ${c.to.runway}` : c.to?.kind === 'hold' ? `holding point ${c.to.name}` : c.to ? 'the apron' : null);
+  const to = route?.endName ?? (c.to?.kind === 'runway' ? `holding point RWY ${c.to.runway}` : c.to?.kind === 'hold' ? `holding point ${c.to.name}` : c.to?.ref ? `apron ${c.to.ref}` : c.to ? 'the apron' : null);
   return [...c.via, ...(to ? [to] : [])].join(' → ');
 }
 
@@ -32,6 +32,7 @@ const TaxiClearance: React.FC<Props> = ({ code, layout, from, current, suggested
   const add = (word: string) => setText(t => `${t.trim()} ${word}`.trim());
   const chip = 'rounded-md bg-slate-800 px-2.5 py-1.5 text-sm font-semibold tabular-nums hover:bg-slate-700';
   const runwayEnds = names.runways.map(r => `RWY ${r}`);
+  const aprons = React.useMemo(() => apronChoices(code, layout), [code, layout]);
   return (
     <div className="space-y-3 text-sm" data-testid="taxi-clearance">
       <p className="text-slate-300">At <strong>{code}</strong>: the taxi clearance as given, e.g. <span className="font-mono">A E C holding point RWY 01</span>.</p>
@@ -53,7 +54,12 @@ const TaxiClearance: React.FC<Props> = ({ code, layout, from, current, suggested
         <div className="flex flex-wrap gap-1.5">
           {runwayEnds.map(r => <button key={r} type="button" className={chip} onClick={() => add(`HP ${r}`)}>HP {r}</button>)}
           {names.holds.map(h => <button key={h} type="button" className={chip} onClick={() => add(`HP ${h}`)}>HP {h}</button>)}
-          <button type="button" className={chip} onClick={() => add('APRON')}>Apron</button>
+          {aprons.map(a => (
+            <button key={a.ref} type="button" className={chip} onClick={() => add(`APRON ${a.ref}`)}>
+              Apron {a.ref}{a.label && <span className="ml-1 font-normal text-slate-300">· {a.label}</span>}
+            </button>
+          ))}
+          {aprons.length === 0 && <button type="button" className={chip} onClick={() => add('APRON')}>Apron</button>}
         </div>
       </div>
 

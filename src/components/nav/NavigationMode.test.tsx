@@ -820,7 +820,7 @@ test('low over a lake and coming down: the ditching warning; the emergency page 
 
 test('taxiing at a field with its layout: the airport map only, the horizon back on the takeoff roll', async () => {
   // ESOW's layout as kept on the device, so it's there as navigation starts.
-  localStorage.setItem('airportLayout.v1.ESOW', JSON.stringify({ at: Date.now(), layout: { ...esowLayout, available: true } }));
+  localStorage.setItem('airportLayout.v1.ESOW', JSON.stringify({ at: Date.now(), v: 2, layout: { ...esowLayout, available: true } }));
   let tick: PositionCallback = () => undefined;
   const at = (speed: number) => act(async () => tick({ timestamp: Date.now(), coords: { latitude: 59.5891, longitude: 16.6279, altitude: 6, speed: speed * 0.5144, heading: 190, accuracy: 5 } } as GeolocationPosition));
   Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: jest.fn((ok: PositionCallback) => { tick = ok; return 1; }), clearWatch: jest.fn() } });

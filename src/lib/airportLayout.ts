@@ -23,9 +23,11 @@ type LatLon = [number, number];
 /** A field seldom changes: a copy on the device is used for a month (and offline, whatever its age). */
 const KEEP_MS = 30 * 24 * 3600 * 1000;
 const STORE_KEY = (code: string) => `airportLayout.v1.${code}`;
+/** What the server's layouts hold now (2: aprons drawn as multipolygons too): an older copy is fetched again when it can be, and used meanwhile and offline. */
+const LAYOUT_VERSION = 2;
 const loaded = new Map<string, Promise<AirportLayout | null>>();
 
-function stored(code: string): { at: number; layout: AirportLayout } | null {
+function stored(code: string): { at: number; layout: AirportLayout; v?: number } | null {
   try {
     const raw = localStorage.getItem(STORE_KEY(code));
     const v = raw ? JSON.parse(raw) : null;
@@ -41,14 +43,14 @@ export function loadAirportLayout(code: string, now = Date.now()): Promise<Airpo
   const pending = loaded.get(key);
   if (pending) return pending;
   const kept = stored(key);
-  const p: Promise<AirportLayout | null> = kept && now - kept.at < KEEP_MS
+  const p: Promise<AirportLayout | null> = kept && now - kept.at < KEEP_MS && (kept.v ?? 1) >= LAYOUT_VERSION
     ? Promise.resolve(kept.layout)
     : Promise.resolve().then(() => fetchAirportLayout(key)).then(layout => {
       if (!layout.available) {
         loaded.delete(key); // asked again later
         return kept?.layout ?? null;
       }
-      try { localStorage.setItem(STORE_KEY(key), JSON.stringify({ at: now, layout })); } catch { /* full: memory only */ }
+      try { localStorage.setItem(STORE_KEY(key), JSON.stringify({ at: now, layout, v: LAYOUT_VERSION })); } catch { /* full: memory only */ }
       return layout;
     }, () => {
       loaded.delete(key);
