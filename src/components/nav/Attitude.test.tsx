@@ -96,3 +96,18 @@ it('roads, railways and rivers on the ground: a path for each kind and width, a 
   expect(widths[1]).toBeGreaterThan(widths[0]);
   expect(paths[1].getAttribute('d')!.match(/M/g)).toHaveLength(2);
 });
+
+it('darker at night, a little with dark colours, as it was by day; the warnings above the veil keep their colours', () => {
+  const props = { speedKt: 100, altFt: 2000, vsFpm: 0, trackDeg: 0, bankDeg: 0, turnDps: 0, pathDeg: 0, scale: 1,
+    obstacles: [{ base: [5, -3] as [number, number], top: [5, -1] as [number, number], warn: true, label: '1900' }] };
+  const { rerender } = render(<Attitude {...props}/>);
+  expect(screen.queryByTestId('horizon-dim')).toBeNull();
+  rerender(<Attitude {...props} dim="dark"/>);
+  const veil = (el: HTMLElement) => Number(/,\s*([\d.]+)\)$/.exec(el.style.background)?.[1]);
+  const dark = veil(screen.getByTestId('horizon-dim'));
+  rerender(<Attitude {...props} dim="night"/>);
+  expect(veil(screen.getByTestId('horizon-dim'))).toBeGreaterThan(dark);
+  // The obstacle is drawn after (above) the veil.
+  const all = Array.from(screen.getByTestId('attitude').children);
+  expect(all.indexOf(screen.getByTestId('horizon-scene'))).toBeGreaterThan(all.indexOf(screen.getByTestId('horizon-dim')));
+});

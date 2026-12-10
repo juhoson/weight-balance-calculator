@@ -32,7 +32,16 @@ interface AttitudeProps {
   taxi?: Array<Array<[number, number]>>;
   /** Redrawn many times a second (LiveAttitude): no easing, it would lag behind. */
   live?: boolean;
+  /** Darker: at night (the night colours, for the eyes), or a little with the app's dark colours, so it doesn't glare. */
+  dim?: HorizonDim;
 }
+
+export type HorizonDim = 'night' | 'dark' | null;
+/**
+ * How much the sky, the ground and the roads on it are darkened: a veil over them, under the runway,
+ * the routes, obstacles, traffic and the HUD (which keep their colours, the warnings above all).
+ */
+const DIM_VEIL: Record<'night' | 'dark', string> = { night: 'rgba(2, 6, 23, 0.68)', dark: 'rgba(2, 6, 23, 0.3)' };
 
 /** How the lines are drawn: their colour, about how wide they are (m), and the thinnest they're drawn (px). */
 const LINE_LOOK: Record<GroundLineKind, { colour: string; m: number; minPx: number }> = {
@@ -183,7 +192,7 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
  */
 const Attitude: React.FC<AttitudeProps> = ({
   speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null,
-  ground = [], lines = [], obstacles = [], traffic = [], waypoint = null, taxi = [], live = false,
+  ground = [], lines = [], obstacles = [], traffic = [], waypoint = null, taxi = [], live = false, dim = null,
 }) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
@@ -217,6 +226,7 @@ const Attitude: React.FC<AttitudeProps> = ({
           </svg>
         </div>
       )}
+      {dim && <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ background: DIM_VEIL[dim] }} data-testid="horizon-dim"/>}
       {runway && (
         // On the horizon's own transform, so it tilts and moves with the sky and ground.
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-runway"
@@ -335,8 +345,8 @@ const wrap180 = (d: number) => ((((d % 360) + 540) % 360) - 180);
  * fixes' world runs (the demo flight).
  */
 export const LiveAttitude: React.FC<{
-  fix: LiveFix; turnDps: number; scale: number; timeScale?: number; picture: (f: LiveFix) => HorizonPicture;
-}> = ({ fix, turnDps, scale, timeScale = 1, picture }) => {
+  fix: LiveFix; turnDps: number; scale: number; timeScale?: number; picture: (f: LiveFix) => HorizonPicture; dim?: HorizonDim;
+}> = ({ fix, turnDps, scale, timeScale = 1, picture, dim = null }) => {
   const latest = React.useRef({ turnDps, picture, timeScale });
   latest.current = { turnDps, picture, timeScale };
   type Correction = { lat: number; lon: number; alt: number; trk: number };
@@ -410,7 +420,7 @@ export const LiveAttitude: React.FC<{
     <Attitude speedKt={fix.speedKt} altFt={f.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={f.trackDeg}
       bankDeg={now.bank} turnDps={turnDps} pathDeg={now.path} scale={scale} live={frame != null}
       runway={now.pic.runway} fd={now.pic.fd} ground={now.pic.ground} lines={now.pic.lines} obstacles={now.pic.obstacles}
-      traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi}/>
+      traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi} dim={dim}/>
   );
 };
 

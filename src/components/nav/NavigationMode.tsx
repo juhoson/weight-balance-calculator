@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTheme } from '../../context/theme-provider';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Signpost, Timer, TriangleAlert, VolumeX, X } from 'lucide-react';
@@ -1226,6 +1227,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const targetLabel = directTo ? directTo.code : navRoute.length === 0 ? 'none' : leg ? navLabels[leg.index + 1] : navLabels[navLabels.length - 1];
   const toTarget = fix && target ? bearingDistance(fix, target) : null;
   // Night colours (a dark map) after sunset where the aircraft is, unless set always on or off.
+  // The app's colours: with dark ones, the horizon a little darker too (night colours: much darker).
+  const { resolved: resolvedTheme } = useTheme();
   const night = nightSetting === 'on' || (nightSetting === 'auto' && !!fix && isAfterSunset(new Date(fix.at), fix.lat, fix.lon));
   // The heading to fly there, magnetic as the planner's nav log (MH): corrected for the forecast wind
   // at cruise (best glide when it's the emergency's Direct-to).
@@ -2427,7 +2430,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         )}
         {horizonOn && fix && (() => {
           const attitude = (scale: number) => (
-            <LiveAttitude fix={fix} turnDps={turnDps} scale={scale} timeScale={started === 'demo' ? demoSpeed : 1} picture={horizonAt}/>
+            <LiveAttitude fix={fix} turnDps={turnDps} scale={scale} timeScale={started === 'demo' ? demoSpeed : 1} picture={horizonAt}
+              dim={night ? 'night' : resolvedTheme === 'dark' ? 'dark' : null}/>
           );
           return horizonMain ? (
             <>
