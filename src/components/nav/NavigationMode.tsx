@@ -397,7 +397,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const labels = React.useMemo(() => routeLabels(route.map(a => a.code)), [route]);
   // The route as flown starts where the takeoff roll does (the takeoff runway's threshold), then out
   // on the runway heading to 700 ft, then on course: the same as the planner's map draws it.
-  const { takeoff, start: rollStart, climbOut, layout: depLayout } = useDeparturePlan(trip, climb);
+  // The runway the taxi clearance at the departure gives ("holding point RWY 19"): taken off from, whatever the wind.
+  const [clearedRunway, setClearedRunway] = React.useState<string | null>(null);
+  const { takeoff, start: rollStart, climbOut, layout: depLayout } = useDeparturePlan(trip, climb, clearedRunway);
   const flownBase = React.useMemo(() => {
     if (!route.length) return route;
     const start = rollStart ? { ...route[0], lat: rollStart.lat, lon: rollStart.lon } : route[0];
@@ -435,6 +437,10 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const [sheet, setSheet] = React.useState<null | 'freq' | 'divert' | 'emergency' | 'end' | 'dto' | 'taxi'>(null);
   /** A taxi clearance shown on the field's map and the horizon: as written, and its route. */
   const [taxi, setTaxi] = React.useState<{ code: string; text: string; route: TaxiRoute } | null>(null);
+  React.useEffect(() => {
+    const rwy = taxi && trip && taxi.code === trip.departure.code ? /\bRWY (\d{2}[LRC]?)$/.exec(taxi.route.endName)?.[1] : undefined;
+    if (rwy) setClearedRunway(rwy);
+  }, [taxi, trip]);
   const taxiRef = React.useRef(taxi);
   taxiRef.current = taxi;
   const [directTo, setDirectTo] = React.useState<AirportInfo | null>(null);
@@ -608,7 +614,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         path = roundedRoute(withRoll(pathOf), turnRadiusNm(cruise));
         plan.totalNm = routeLengthNm(path);
         plan.rolloutNm = landingRef.current ? rolloutNm : 0;
-        st = { ...st, nm: activeLeg(path, was)?.alongNm ?? 0 };
+        // Still on the ground before the takeoff (the cleared runway moved the start): from the new start.
+        st = { ...st, nm: out !== 'done' ? 0 : activeLeg(path, was)?.alongNm ?? 0 };
       }
       const now = Date.now();
       const dtMs = (now - last) * demoSpeedRef.current;
@@ -652,6 +659,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         }
         if (out === 'hold') {
           if (now - outSince < DEMO_HOLD_MS) return;
+          // The runway the clearance gave (it may not be the wind's).
+          dep = takeoffRef.current ?? dep;
+          rwyName = takeoffRwyRef.current ?? rwyName;
           // Onto the runway square to it and along to where the roll starts (backtracking if need be).
           const from = taxiOf?.points[taxiOf.points.length - 1];
           const r0 = path[0];

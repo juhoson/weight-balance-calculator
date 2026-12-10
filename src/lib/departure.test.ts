@@ -51,3 +51,11 @@ it('knows where the takeoff runway starts when the runway data does', () => {
   expect(takeoffRunway(withEnds, metar(290, 12), south, summer)).toMatchObject({ runway: '30', at: { lat: 59.61, lon: 16.62 } });
   expect(takeoffRunway(withEnds, null, south, summer)).toMatchObject({ runway: '12', at: { lat: 59.59, lon: 16.58 } });
 });
+
+it('takes off on the runway the taxi clearance gives, whatever the wind; one the field lacks is ignored', () => {
+  // Wind for 30, cleared to holding point RWY 12.
+  expect(takeoffRunway(dep, metar(290, 12), south, summer, '12')).toMatchObject({ runway: '12', headingDeg: 120, by: 'cleared' });
+  expect(takeoffRunway(dep, metar(290, 12), south, summer, '19')).toMatchObject({ runway: '30', by: 'wind' });
+  // The climb-out is along the cleared runway too.
+  expect(departureClimb(dep, metar(290, 12), south, null, summer, null, '12')).toMatchObject({ runway: '12', headingDeg: 120 });
+});

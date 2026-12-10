@@ -22,8 +22,8 @@ export interface DepartureClimb extends At {
   headingDeg: number;
   /** Ahead of the airport's reference point, NM. */
   nm: number;
-  /** Why this runway: the wind, or the course (no wind reported). */
-  by: 'wind' | 'course';
+  /** Why this runway: the wind, the course (no wind reported), or the taxi clearance's. */
+  by: 'wind' | 'course' | 'cleared';
 }
 
 const angle = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
@@ -54,17 +54,20 @@ export interface TakeoffRunway {
   lengthFt: number | null;
   /** The threshold, when the runway data has it. */
   at: At | null;
-  /** Why this runway: the wind, or the course (no wind reported). */
-  by: 'wind' | 'course';
+  /** Why this runway: the wind, the course (no wind reported), or the taxi clearance's. */
+  by: 'wind' | 'course' | 'cleared';
 }
 
 /**
- * The runway to take off on: the one into the wind (the departure's METAR), or without a usable
- * wind the one most along the course to the next point. Null when the field's runways have no headings.
+ * The runway to take off on: the one the taxi clearance gives (`cleared`), else the one into the wind
+ * (the departure's METAR), or without a usable wind the one most along the course to the next point. Null when the field's runways have no headings.
  */
-export function takeoffRunway(dep: AirportInfo, metar: Metar | null, next: At, date = new Date()): TakeoffRunway | null {
+export function takeoffRunway(dep: AirportInfo, metar: Metar | null, next: At, date = new Date(), cleared?: string | null): TakeoffRunway | null {
   const usable = seasonalRunways(dep.runways ?? [], date, dep.lat).usable;
   const lengthOf = (runway: string) => usable.find(r => r.le === runway || r.he === runway)?.lengthFt ?? null;
+  // The one the taxi clearance gives ("holding point RWY 19"), whatever the wind.
+  const given = cleared ? ends(usable).find(e => e.runway === cleared) : undefined;
+  if (given) return { ...given, lengthFt: lengthOf(given.runway), at: thresholdAt(usable, given.runway), by: 'cleared' };
   const course = courseDeg(dep.lat, dep.lon, next.lat, next.lon);
   const wind = runwayWinds(metar, usable)[0];
   if (wind && wind.headwindKt >= 0) {
@@ -85,8 +88,8 @@ export const TAKEOFF_ROLL_NM = 0.25;
  * degrees of the runway anyway.
  */
 export function departureClimb(dep: AirportInfo, metar: Metar | null, next: At, climb?: { fpm: number; kt: number } | null,
-  date = new Date(), from?: At | null): DepartureClimb | null {
-  const takeoff = takeoffRunway(dep, metar, next, date);
+  date = new Date(), from?: At | null, cleared?: string | null): DepartureClimb | null {
+  const takeoff = takeoffRunway(dep, metar, next, date, cleared);
   if (!takeoff) return null;
   const pick = { runway: takeoff.runway, headingDeg: takeoff.headingDeg, by: takeoff.by };
   const course = courseDeg(dep.lat, dep.lon, next.lat, next.lon);
