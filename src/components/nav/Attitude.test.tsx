@@ -77,3 +77,22 @@ test('live: between fixes the horizon is drawn from where the aircraft has got t
   await waitFor(() => expect(seen[seen.length - 1].lon).toBeGreaterThan(16.6));
   expect(screen.getByTestId('attitude')).toBeInTheDocument();
 });
+
+it('roads, railways and rivers on the ground: a path for each kind and width, a near road wider than a far one', () => {
+  render(
+    <Attitude speedKt={100} altFt={2000} vsFpm={0} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={0} scale={1}
+      lines={[
+        { kind: 'road', points: [[-20, -10], [20, -10]], nm: 0.3 },
+        { kind: 'road', points: [[-20, -2], [20, -2]], nm: 8 },
+        { kind: 'road', points: [[-20, -2.1], [20, -2.1]], nm: 8 },
+        { kind: 'river', points: [[-5, -4], [5, -3]], nm: 3 },
+      ]}/>,
+  );
+  const paths = Array.from(screen.getByTestId('horizon-lines').querySelectorAll('path'));
+  // The river first (under the roads); the two far roads one path.
+  expect(paths).toHaveLength(3);
+  expect(paths[0].getAttribute('stroke')).toBe('#4a8fd6');
+  const widths = paths.slice(1).map(p => Number(p.getAttribute('stroke-width')));
+  expect(widths[1]).toBeGreaterThan(widths[0]);
+  expect(paths[1].getAttribute('d')!.match(/M/g)).toHaveLength(2);
+});

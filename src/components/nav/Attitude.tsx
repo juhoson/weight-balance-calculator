@@ -2,7 +2,8 @@ import React from 'react';
 import Hud, { HUD_SIZE, PITCH_MAX_PX, PITCH_PX_PER_DEG } from './Hud';
 import type { Deg, RunwayPicture } from '../../lib/horizonRunway';
 import type { FlightDirector } from '../../lib/flightDirector';
-import { COVER_COLOUR, type GroundPatch, type ObstacleSeen, type TrafficSeen, type WaypointSeen } from '../../lib/horizonScene';
+import { COVER_COLOUR, type GroundPatch, type LineSeen, type ObstacleSeen, type TrafficSeen, type WaypointSeen } from '../../lib/horizonScene';
+import type { GroundLineKind } from '../../lib/landcover';
 import { bankFor, pathAngle, predictFix, PREDICT_MAX_S } from '../../lib/hud';
 
 interface AttitudeProps {
@@ -21,6 +22,8 @@ interface AttitudeProps {
   fd?: FlightDirector | null;
   /** The ground ahead by what it is (fields, forest, water, built-up), where the map knows. */
   ground?: GroundPatch[];
+  /** Roads, railways and rivers on it, as seen. */
+  lines?: LineSeen[];
   /** Obstacles, other traffic and the next waypoint, as seen. */
   obstacles?: ObstacleSeen[];
   traffic?: TrafficSeen[];
@@ -29,6 +32,40 @@ interface AttitudeProps {
   taxi?: Array<Array<[number, number]>>;
   /** Redrawn many times a second (LiveAttitude): no easing, it would lag behind. */
   live?: boolean;
+}
+
+/** How the lines are drawn: their colour, about how wide they are (m), and the thinnest they're drawn (px). */
+const LINE_LOOK: Record<GroundLineKind, { colour: string; m: number; minPx: number }> = {
+  highway: { colour: '#efe9d8', m: 28, minPx: 1.3 },
+  road: { colour: '#d9cfb2', m: 12, minPx: 0.9 },
+  rail: { colour: '#3a3532', m: 8, minPx: 0.9 },
+  river: { colour: '#4a8fd6', m: 30, minPx: 1.1 },
+};
+/** The order they're drawn in: rivers under the railways under the roads. */
+const LINE_ORDER: GroundLineKind[] = ['river', 'rail', 'road', 'highway'];
+
+/**
+ * The lines as few paths: one for each kind, width and faintness (rounded), so a town's hundreds
+ * of streets are a handful of elements to draw.
+ */
+function linePaths(lines: LineSeen[], k: number) {
+  const groups = new Map<string, { kind: GroundLineKind; px: number; opacity: number; d: string[] }>();
+  lines.forEach(l => {
+    const look = LINE_LOOK[l.kind];
+    const seenPx = ((look.m / (Math.max(0.05, l.nm) * 1852)) * 180 / Math.PI) * k;
+    const px = Math.round(Math.min(6, Math.max(look.minPx, seenPx)) * 4) / 4;
+    const opacity = Math.round((1 - 0.55 * Math.min(1, l.nm / 18)) * 10) / 10;
+    const key = `${l.kind}|${px}|${opacity}`;
+    let g = groups.get(key);
+    if (!g) { g = { kind: l.kind, px, opacity, d: [] }; groups.set(key, g); }
+    g.d.push(`M${l.points.map(([x, y]) => `${(x * k).toFixed(1)},${(-y * k).toFixed(1)}`).join('L')}`);
+  });
+  return Array.from(groups.entries())
+    .sort(([, a], [, b]) => LINE_ORDER.indexOf(a.kind) - LINE_ORDER.indexOf(b.kind) || a.px - b.px)
+    .map(([key, g]) => ({
+      key, d: g.d.join(''), px: g.px, opacity: g.opacity, colour: LINE_LOOK[g.kind].colour,
+      dash: g.kind === 'rail' && g.px >= 2 ? `${(g.px * 3).toFixed(1)} ${(g.px * 1.5).toFixed(1)}` : undefined,
+    }));
 }
 
 const pointsOf = (list: Deg[], k: number) => list.map(([x, y]) => `${(x * k).toFixed(1)},${(-y * k).toFixed(1)}`).join(' ');
@@ -146,7 +183,7 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
  */
 const Attitude: React.FC<AttitudeProps> = ({
   speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null,
-  ground = [], obstacles = [], traffic = [], waypoint = null, taxi = [], live = false,
+  ground = [], lines = [], obstacles = [], traffic = [], waypoint = null, taxi = [], live = false,
 }) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
@@ -166,6 +203,18 @@ const Attitude: React.FC<AttitudeProps> = ({
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-ground"
           style={{ transform: tilt, transition }}>
           <Scene k={k} scale={scale} ground={ground} obstacles={[]} traffic={[]} waypoint={null} layer="ground"/>
+        </div>
+      )}
+      {lines.length > 0 && (
+        // Roads, railways and rivers: sharp (not softened like the cells), as wide as they look, fainter far off.
+        <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-lines"
+          style={{ transform: tilt, transition }}>
+          <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
+            {linePaths(lines, k).map(p => (
+              <path key={p.key} d={p.d} fill="none" stroke={p.colour} strokeWidth={p.px} opacity={p.opacity}
+                strokeLinecap="round" strokeLinejoin="round" strokeDasharray={p.dash}/>
+            ))}
+          </svg>
         </div>
       )}
       {runway && (
@@ -257,6 +306,7 @@ export interface HorizonPicture {
   runway: RunwayPicture | null;
   fd: FlightDirector | null;
   ground: GroundPatch[];
+  lines?: LineSeen[];
   obstacles: ObstacleSeen[];
   traffic: TrafficSeen[];
   waypoint: WaypointSeen | null;
@@ -359,7 +409,7 @@ export const LiveAttitude: React.FC<{
   return (
     <Attitude speedKt={fix.speedKt} altFt={f.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={f.trackDeg}
       bankDeg={now.bank} turnDps={turnDps} pathDeg={now.path} scale={scale} live={frame != null}
-      runway={now.pic.runway} fd={now.pic.fd} ground={now.pic.ground} obstacles={now.pic.obstacles}
+      runway={now.pic.runway} fd={now.pic.fd} ground={now.pic.ground} lines={now.pic.lines} obstacles={now.pic.obstacles}
       traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi}/>
   );
 };

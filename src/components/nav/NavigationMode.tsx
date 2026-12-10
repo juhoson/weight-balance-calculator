@@ -72,7 +72,7 @@ import { flightDirector, verticalPlan } from '../../lib/flightDirector';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, terrainAt, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 import { Cover, useCover } from '../../lib/landcover';
 import { DITCHING_AGL_FT, DITCHING_CHECKLIST, ICE_NOTES, iceSeason, type LandingSpot, landingSpots, spotName } from '../../lib/landingSpots';
-import { groundPicture, obstaclesSeen, trafficSeen, waypointSeen } from '../../lib/horizonScene';
+import { groundFarNm, groundPicture, linesSeen, obstaclesSeen, trafficSeen, waypointSeen } from '../../lib/horizonScene';
 
 export interface NavigationModeProps {
   /** The planned flight; null flies without a route (GPS only): everything around the aircraft instead. */
@@ -1356,8 +1356,19 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const glideNm = fix?.altFt != null && groundFt != null ? glideRangeNm(fix.altFt - groundFt, ratio) : null;
   // What the ground is (fields, forest, water, built-up), from the base map's tiles (kept offline along
   // the route): for the horizon's ground, the landing spots in an emergency, and the ditching checklist.
-  const coverRadiusNm = sheet === 'emergency' ? Math.max(6, Math.min(15, (glideReach?.max ?? 5) + 1)) : horizonOn && groundCover ? 10 : 2;
-  const cover = useCover(started && fix ? fix : null, coverRadiusNm);
+  // For the horizon: a circle ahead, as far out as the ground is drawn at this height (further, higher up).
+  const horizonFarNm = fix?.altFt != null ? groundFarNm(fix.altFt - (groundFt ?? 0)) : 11;
+  const horizonCover = sheet !== 'emergency' && horizonOn && groundCover;
+  const coverRadiusNm = sheet === 'emergency' ? Math.max(6, Math.min(15, (glideReach?.max ?? 5) + 1))
+    : horizonCover ? Math.ceil(horizonFarNm / 2 + 2) : 2;
+  const coverCenter = React.useMemo(() => {
+    if (!started || !fix) return null;
+    if (!horizonCover || fix.trackDeg == null) return fix;
+    // Moved on in whole steps, so the tiles wanted change only now and then.
+    const p = pointAhead(fix, fix.trackDeg, horizonFarNm / 2);
+    return { lat: Math.round(p.lat * 50) / 50, lon: Math.round(p.lon * 25) / 25 };
+  }, [started, fix, horizonCover, horizonFarNm]);
+  const cover = useCover(coverCenter, coverRadiusNm);
   // In an emergency: the best places to put down off an airfield, worked out again as the aircraft
   // moves (every few seconds at most) or more of the map comes in.
   const [spots, setSpots] = React.useState<LandingSpot[] | null>(null);
@@ -1504,6 +1515,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       runway,
       fd: showFd && vertical && !directTo && !dto ? flightDirector(flown, vertical, f) : null,
       ground: eye && groundCover && cover ? groundPicture(eye, cover, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [],
+      lines: eye && groundCover && cover?.lines ? linesSeen(eye, cover.lines, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [],
       obstacles: eye && showObstacle && obstaclesHere ? obstaclesSeen(eye, obstaclesHere.obstacles, OBSTACLE_MARGIN_FT) : [],
       traffic: eye && showTraffic ? trafficSeen(eye, traffic) : [],
       waypoint: eye && target ? waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel) : null,

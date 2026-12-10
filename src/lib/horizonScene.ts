@@ -4,7 +4,7 @@
  * forest, water, built-up, from lib/landcover), obstacles, other traffic and the next waypoint.
  * A rough picture for orientation, not synthetic vision to fly by.
  */
-import { Cover, type CoverAt } from './landcover';
+import { Cover, type CoverAt, type GroundLine, type GroundLineKind } from './landcover';
 import { type Deg, seenFrom } from './horizonRunway';
 import { bearingDistance } from './navigation';
 import type { Obstacle } from './obstacles';
@@ -14,8 +14,10 @@ type At = { lat: number; lon: number };
 export type Eye = At & { altFt: number; trackDeg: number };
 
 const FT_PER_NM = 6076.12;
-/** The ground is drawn out to this far, NM, ... */
+/** The ground is drawn out to this far, NM, low down; higher up further (groundFarNm), ... */
 const GROUND_FAR_NM = 11;
+/** ... at most this far: a third of the way to the horizon, from about 1,500 ft up. */
+export const GROUND_FAR_MAX_NM = 20;
 /** ... from where it is this far below the horizontal, degrees (below the bottom of the picture), ... */
 const GROUND_NEAR_DEG = 60;
 /** ... up to this far either side of the track, degrees. */
@@ -27,6 +29,23 @@ const CELL_NM = 0.025, CELL_LEVELS = 8;
  * further off and the bigger squares look no bigger than the near small ones.
  */
 const CELL_SEEN = 0.045;
+
+/** How far the ground is drawn, NM, at a height above it: further the higher (the horizon is further), so height shows. */
+export function groundFarNm(aglFt: number): number {
+  const horizonNm = 1.17 * Math.sqrt(Math.max(0, aglFt));
+  return Math.max(GROUND_FAR_NM, Math.min(GROUND_FAR_MAX_NM, horizonNm / 3));
+}
+
+/** The earth's radius with the usual refraction (k = 0.13), m: the ground drops away below a level line by d² / 2R. */
+const EARTH_R_M = 6371000 / (1 - 0.13);
+const M_PER_FT = 0.3048;
+
+/** Seen from the eye like seenFrom, the ground's curve taken into account: far off it lies a little lower. */
+function seenOnEarth(eye: Eye, p: At, ft: number): Deg | null {
+  const dy = (p.lat - eye.lat) * 111_320, dx = (p.lon - eye.lon) * 111_320 * Math.cos((eye.lat * Math.PI) / 180);
+  const drop = (dx * dx + dy * dy) / (2 * EARTH_R_M) / M_PER_FT;
+  return seenFrom(eye, p, ft - drop);
+}
 
 export interface GroundPatch {
   cover: Cover;
@@ -78,7 +97,8 @@ function squareCover(cover: CoverAt, key: string, x0: number, y0: number, s: num
  * picture, so the ground flows by instead of flickering as it is looked at anew each frame. A row's
  * squares of the same cover are joined. `groundFt` the ground's elevation at a point.
  */
-export function groundPicture(eye: Eye, cover: CoverAt, groundFt: (p: At) => number): GroundPatch[] {
+export function groundPicture(eye: Eye, cover: CoverAt, groundFt: (p: At) => number,
+  farNm = groundFarNm(eye.altFt - groundFt(eye))): GroundPatch[] {
   // NM east and north on a grid that stays put (its scale changes only at whole degrees of latitude).
   const latRef = Math.round(eye.lat), cosRef = Math.cos((latRef * Math.PI) / 180);
   const ex = eye.lon * 60 * cosRef, ey = eye.lat * 60;
@@ -94,7 +114,7 @@ export function groundPicture(eye: Eye, cover: CoverAt, groundFt: (p: At) => num
     const dx = Math.max(x0 - ex, 0, ex - (x0 + s)), dy = Math.max(y0 - ey, 0, ey - (y0 + s));
     const d = Math.hypot(dx, dy);
     const far = Math.hypot(Math.max(Math.abs(x0 - ex), Math.abs(x0 + s - ex)), Math.max(Math.abs(y0 - ey), Math.abs(y0 + s - ey)));
-    if (d > GROUND_FAR_NM || far < nearNm) return;
+    if (d > farNm || far < nearNm) return;
     if (d > s) {
       // Well clear of the aircraft: none of it ahead, none of it drawn.
       const offs = [[x0, y0], [x0 + s, y0], [x0, y0 + s], [x0 + s, y0 + s]].map(([x, y]) => offOf(x, y));
@@ -111,8 +131,8 @@ export function groundPicture(eye: Eye, cover: CoverAt, groundFt: (p: At) => num
     leaves.push({ level, i, j, c, nm: Math.hypot(x0 + s / 2 - ex, y0 + s / 2 - ey) });
   };
   const top = CELL_NM * 2 ** CELL_LEVELS;
-  for (let i = Math.floor((ex - GROUND_FAR_NM) / top); i * top <= ex + GROUND_FAR_NM; i++) {
-    for (let j = Math.floor((ey - GROUND_FAR_NM) / top); j * top <= ey + GROUND_FAR_NM; j++) visit(CELL_LEVELS, i, j);
+  for (let i = Math.floor((ex - farNm) / top); i * top <= ex + farNm; i++) {
+    for (let j = Math.floor((ey - farNm) / top); j * top <= ey + farNm; j++) visit(CELL_LEVELS, i, j);
   }
 
   // Each corner as seen, once (the squares share them).
@@ -123,14 +143,14 @@ export function groundPicture(eye: Eye, cover: CoverAt, groundFt: (p: At) => num
     if (v === undefined) {
       const s = CELL_NM * 2 ** level;
       const p = { lat: (j * s) / 60, lon: (i * s) / (60 * cosRef) };
-      v = seenFrom(eye, p, Math.min(groundFt(p), eye.altFt - 3));
+      v = seenOnEarth(eye, p, Math.min(groundFt(p), eye.altFt - 3));
       seen.set(key, v);
     }
     return v;
   };
   leaves.sort((a, b) => a.level - b.level || a.j - b.j || a.i - b.i);
   const out: GroundPatch[] = [];
-  const opacityAt = (nm: number) => 1 - 0.45 * Math.max(0, Math.min(1, Math.log(Math.max(0.1, nm) / 0.1) / Math.log(GROUND_FAR_NM / 0.1)));
+  const opacityAt = (nm: number) => 1 - 0.45 * Math.max(0, Math.min(1, Math.log(Math.max(0.1, nm) / 0.1) / Math.log(farNm / 0.1)));
   let run: typeof leaves = [];
   const flush = () => {
     if (run.length > 0) {
@@ -160,6 +180,94 @@ export function groundPicture(eye: Eye, cover: CoverAt, groundFt: (p: At) => num
   return out;
 }
 
+export interface LineSeen {
+  kind: GroundLineKind;
+  points: Deg[];
+  /** How far off, NM, about: the line's width and how faint it is go by it. */
+  nm: number;
+}
+
+/** Near, a line's points are this far apart at most, NM (so it follows the ground and the picture's curve) ... */
+const LINE_STEP_NM = 0.1;
+/** ... further off, this share of the distance (a far line looks short). */
+const LINE_STEP_SHARE = 0.12;
+/** A line is drawn in pieces of about this share of its distance (each as wide as it looks there), at least LINE_STEP_NM × 4. */
+const LINE_PIECE_SHARE = 0.4;
+/** Ordinary roads only out to this share of how far the ground is drawn (in a town they would be a tangle); motorways, railways and rivers all the way. */
+const ROAD_SHARE = 0.45;
+
+type Box = { s: number; n: number; w: number; e: number };
+const boxes = new WeakMap<GroundLine, Box>();
+function boxOf(line: GroundLine): Box {
+  let b = boxes.get(line);
+  if (!b) {
+    b = { s: 90, n: -90, w: 180, e: -180 };
+    for (const [la, lo] of line.points) {
+      b.s = Math.min(b.s, la); b.n = Math.max(b.n, la); b.w = Math.min(b.w, lo); b.e = Math.max(b.e, lo);
+    }
+    boxes.set(line, b);
+  }
+  return b;
+}
+
+/**
+ * Roads, railways and rivers ahead as seen, out as far as the ground is drawn: in pieces, each about as
+ * far off (for its width), broken where they leave the picture.
+ */
+export function linesSeen(eye: Eye, lines: GroundLine[], groundFt: (p: At) => number, farNm = groundFarNm(eye.altFt - groundFt(eye))): LineSeen[] {
+  const cosLat = Math.cos((eye.lat * Math.PI) / 180);
+  const nmTo = (lat: number, lon: number) => Math.hypot((lat - eye.lat) * 60, (lon - eye.lon) * 60 * cosLat);
+  const out: LineSeen[] = [];
+  for (const line of lines) {
+    const reach = line.kind === 'road' ? farNm * ROAD_SHARE : farNm;
+    // Its box nowhere near: skipped at once.
+    const b = boxOf(line);
+    const dLat = Math.max(b.s - eye.lat, 0, eye.lat - b.n) * 60, dLon = Math.max(b.w - eye.lon, 0, eye.lon - b.e) * 60 * cosLat;
+    if (Math.hypot(dLat, dLon) > reach) continue;
+    const pts = line.points;
+    let piece: Deg[] = [], sum = 0, length = 0;
+    const flush = () => {
+      if (piece.length >= 2) out.push({ kind: line.kind, points: piece, nm: sum / piece.length });
+      piece = []; sum = 0; length = 0;
+    };
+    const add = (lat: number, lon: number, nm: number) => {
+      const p = { lat, lon };
+      const at = nm <= reach ? seenOnEarth(eye, p, Math.min(groundFt(p), eye.altFt - 3)) : null;
+      if (!at || Math.abs(at[0]) > GROUND_HALF_DEG) { flush(); return; }
+      piece.push(at); sum += nm;
+      if (length >= Math.max(LINE_STEP_NM * 4, nm * LINE_PIECE_SHARE)) { flush(); piece.push(at); sum = nm; }
+    };
+    // NM gone since the last point drawn: the map's own points closer together than a step are passed over.
+    let since = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [la1, lo1] = pts[i];
+      const nm1 = nmTo(la1, lo1);
+      if (i === 0) { add(la1, lo1, nm1); continue; }
+      const [la0, lo0] = pts[i - 1];
+      const segNm = Math.hypot((la1 - la0) * 60, (lo1 - lo0) * 60 * cosLat);
+      const nm0 = nmTo(la0, lo0);
+      // Out of reach all along: off the picture, skipped.
+      if (Math.min(nm0, nm1) - segNm > reach) { flush(); since = 0; continue; }
+      // As many points as the nearer end needs.
+      const step = Math.max(LINE_STEP_NM, Math.max(0, Math.min(nm0, nm1) - segNm) * LINE_STEP_SHARE);
+      if (segNm < step) {
+        since += segNm; length += segNm;
+        if (since >= step || i === pts.length - 1 || piece.length === 0) { add(la1, lo1, nm1); since = 0; }
+        continue;
+      }
+      since = 0;
+      const steps = Math.ceil(segNm / step);
+      for (let k = 1; k <= steps; k++) {
+        const la = la0 + ((la1 - la0) * k) / steps, lo = lo0 + ((lo1 - lo0) * k) / steps;
+        length += segNm / steps;
+        add(la, lo, k === steps ? nm1 : nmTo(la, lo));
+      }
+    }
+    flush();
+  }
+  return out;
+}
+
 /** Obstacles drawn within this, NM. */
 export const OBSTACLE_SEEN_NM = 6;
 
@@ -176,7 +284,7 @@ export function obstaclesSeen(eye: Eye, list: Obstacle[], marginFt: number): Obs
   return list.flatMap(o => {
     const { nm } = bearingDistance(eye, o);
     if (nm > OBSTACLE_SEEN_NM) return [];
-    const top = seenFrom(eye, o, o.topFt), base = seenFrom(eye, o, o.topFt - o.heightFt);
+    const top = seenOnEarth(eye, o, o.topFt), base = seenOnEarth(eye, o, o.topFt - o.heightFt);
     if (!top || !base) return [];
     return [{ base, top, warn: o.topFt >= eye.altFt - marginFt, label: nm <= 3 ? String(Math.round(o.topFt)) : null }];
   });
@@ -212,5 +320,5 @@ export interface WaypointSeen {
 export function waypointSeen(eye: Eye, p: At, groundFt: number, name: string): WaypointSeen {
   const { nm, deg } = bearingDistance(eye, p);
   const relDeg = ((((deg - eye.trackDeg) % 360) + 540) % 360) - 180;
-  return { name, nm, relDeg, at: seenFrom(eye, p, Math.min(groundFt, eye.altFt)) };
+  return { name, nm, relDeg, at: seenOnEarth(eye, p, Math.min(groundFt, eye.altFt)) };
 }

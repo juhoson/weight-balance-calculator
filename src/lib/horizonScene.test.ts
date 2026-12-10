@@ -1,5 +1,5 @@
 import { Cover, type CoverAt } from './landcover';
-import { groundPicture, obstaclesSeen, trafficSeen, waypointSeen } from './horizonScene';
+import { groundFarNm, groundPicture, linesSeen, obstaclesSeen, trafficSeen, waypointSeen } from './horizonScene';
 import type { Obstacle } from './obstacles';
 import type { TrafficNear } from './traffic';
 
@@ -82,4 +82,40 @@ it('not too much to draw, low and high', () => {
     expect(performance.now() - t).toBeLessThan(60);
     expect(patches.length).toBeLessThan(2500);
   }
+});
+
+it('the higher, the further the ground is drawn: 11 NM low down, 20 NM from about 2,500 ft', () => {
+  expect(groundFarNm(300)).toBe(11);
+  expect(groundFarNm(1500)).toBeGreaterThan(14);
+  expect(groundFarNm(3000)).toBe(20);
+  const cover: CoverAt = () => Cover.FOREST;
+  const farthest = (ft: number) => Math.max(...groundPicture({ ...eye, altFt: ft }, cover, () => 0).flatMap(g => g.points.map(([, y]) => y)));
+  // Higher up, the ground reaches closer to the horizon (its far edge a smaller angle below it, for the height).
+  const low = farthest(500), high = farthest(4000);
+  expect(high).toBeLessThan(0);
+  expect(Math.abs(high) / 4000).toBeLessThan(Math.abs(low) / 500);
+});
+
+it('far off, the ground lies lower than on a flat earth (its curve)', () => {
+  // A point on the ground 20 NM ahead, from 4,000 ft: flat, atan(4000 ft / 20 NM) = 1.89° below; curved, ~300 ft lower still.
+  const at = waypointSeen({ ...eye, altFt: 4000 }, { lat: eye.lat + 20 / 60, lon: eye.lon }, 0, 'X').at as [number, number];
+  expect(-at[1]).toBeGreaterThan(1.98);
+  expect(-at[1]).toBeLessThan(2.1);
+});
+
+it('roads, railways and rivers ahead, as lines on the ground: wider near, none behind', () => {
+  // A road crossing ahead from west to east, 1 NM and 6 NM north; a railway behind.
+  const road = (nm: number) => ({ kind: 'road' as const, points: [[eye.lat + nm / 60, east(-3)], [eye.lat + nm / 60, east(3)]] as Array<[number, number]> });
+  const rail = { kind: 'rail' as const, points: [[eye.lat - 2 / 60, east(-3)], [eye.lat - 2 / 60, east(3)]] as Array<[number, number]> };
+  const seen = linesSeen({ ...eye, altFt: 1500 }, [road(1), road(6), rail], () => 0);
+  expect(seen.some(l => l.kind === 'rail')).toBe(false);
+  const near = seen.filter(l => l.kind === 'road' && l.nm < 3), far = seen.filter(l => l.kind === 'road' && l.nm > 5);
+  expect(near.length).toBeGreaterThan(0);
+  expect(far.length).toBeGreaterThan(0);
+  // Below the horizon, the near one lower in the picture; across the track, both sides.
+  expect(Math.max(...near.flatMap(l => l.points.map(([, y]) => y)))).toBeLessThan(Math.min(...far.flatMap(l => l.points.map(([, y]) => y))));
+  expect(Math.min(...near.flatMap(l => l.points.map(([x]) => x)))).toBeLessThan(-20);
+  expect(Math.max(...near.flatMap(l => l.points.map(([x]) => x)))).toBeGreaterThan(20);
+  // Beyond where the ground is drawn: not drawn either.
+  expect(linesSeen({ ...eye, altFt: 300 }, [road(15)], () => 0)).toEqual([]);
 });

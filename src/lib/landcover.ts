@@ -237,9 +237,47 @@ export function coverGrid(layers: TileLayer[]): Uint8Array {
   return grid;
 }
 
+// ---- Lines on the ground: roads, railways and rivers, for the horizon (seen from the air at a distance).
+
+export type GroundLineKind = 'highway' | 'road' | 'rail' | 'river';
+export interface GroundLine {
+  kind: GroundLineKind;
+  /** [lat, lon] along it. */
+  points: Array<[number, number]>;
+}
+const LINE_KIND: Record<string, GroundLineKind> = {
+  highway: 'highway', major_road: 'road', medium_road: 'road', rail: 'rail', river: 'river', canal: 'river',
+};
+
+/** A tile's roads, railways and rivers as lines, in degrees. */
+export function groundLines(layers: TileLayer[], z: number, x: number, y: number): GroundLine[] {
+  const out: GroundLine[] = [];
+  const n = 2 ** z;
+  for (const name of ['roads', 'water']) {
+    const l = layers.find(t => t.name === name);
+    if (!l) continue;
+    for (const f of l.features) {
+      const kind = f.type === 2 && f.kind ? LINE_KIND[f.kind] : undefined;
+      if (!kind) continue;
+      for (const line of f.geometry) {
+        if (line.length < 2) continue;
+        out.push({
+          kind,
+          points: line.map(([px, py]) => {
+            const lon = ((x + px / l.extent) / n) * 360 - 180;
+            const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / l.extent)) / n))) * 180) / Math.PI;
+            return [lat, lon] as [number, number];
+          }),
+        });
+      }
+    }
+  }
+  return out;
+}
+
 // ---- Tiles by position, loaded as needed and kept.
 
-export interface CoverTile { z: number; x: number; y: number; grid: Uint8Array }
+export interface CoverTile { z: number; x: number; y: number; grid: Uint8Array; lines?: GroundLine[] }
 
 const n2 = (z: number) => 2 ** z;
 const tileXf = (lon: number, z: number) => ((lon + 180) / 360) * n2(z);
@@ -260,11 +298,11 @@ export function tilesAround(p: At, radiusNm: number, z = COVER_ZOOM): Array<{ z:
   return out;
 }
 
-/** What the ground is at a point, from the tiles loaded; null where none is. */
-export type CoverAt = (p: At) => Cover | null;
+/** What the ground is at a point, from the tiles loaded; null where none is. With the tiles' roads, railways and rivers. */
+export type CoverAt = ((p: At) => Cover | null) & { lines?: GroundLine[] };
 
 export function coverLookup(tiles: Map<string, CoverTile | null>, z = COVER_ZOOM): CoverAt {
-  return p => {
+  const lookup: CoverAt = p => {
     const fx = tileXf(p.lon, z), fy = tileYf(p.lat, z);
     const t = tiles.get(tileKey(z, Math.floor(fx), Math.floor(fy)));
     if (!t) return null;
@@ -272,6 +310,8 @@ export function coverLookup(tiles: Map<string, CoverTile | null>, z = COVER_ZOOM
     const row = Math.min(COVER_CELLS - 1, Math.floor((fy - t.y) * COVER_CELLS));
     return t.grid[row * COVER_CELLS + col] as Cover;
   };
+  lookup.lines = Array.from(tiles.values()).flatMap(t => t?.lines ?? []);
+  return lookup;
 }
 
 /** One tile's ground, from the network or the offline cache: null where the base map has no tile; throws when it can't be had. */
@@ -287,7 +327,8 @@ export async function fetchCoverTile(z: number, x: number, y: number, signal?: A
     const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
     data = new Uint8Array(await new Response(stream).arrayBuffer());
   }
-  return { z, x, y, grid: coverGrid(decodeTile(data)) };
+  const layers = decodeTile(data);
+  return { z, x, y, grid: coverGrid(layers), lines: groundLines(layers, z, x, y) };
 }
 
 /** Kept at most: about 3 MB of cells. */

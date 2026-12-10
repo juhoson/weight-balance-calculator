@@ -1,4 +1,4 @@
-import { Cover, COVER_CELLS, COVER_ZOOM, coverGrid, coverLookup, type CoverTile, decodeTile, tileKey, tilesAround } from './landcover';
+import { Cover, COVER_CELLS, COVER_ZOOM, coverGrid, coverLookup, type CoverTile, decodeTile, groundLines, tileKey, tilesAround } from './landcover';
 
 // A minimal vector tile encoder, for the reader to read back.
 const varint = (n: number, out: number[]) => { while (n > 127) { out.push((n & 127) | 128); n = Math.floor(n / 128); } out.push(n); };
@@ -85,4 +85,27 @@ it('finds the cell under a point in the tiles loaded', () => {
   expect(coverLookup(tiles)(p)).toBe(Cover.FOREST);
   expect(coverLookup(tiles)({ lat: 61, lon: 16.6 })).toBeNull();
   expect(tilesAround(p, 10).length).toBeGreaterThan(4);
+});
+
+it('roads, railways and rivers come out of a tile as lines in degrees; footways and lakes do not', () => {
+  const layers = [
+    { name: 'roads', extent: 4096, features: [
+      { type: 2, kind: 'highway', geometry: [[[0, 2048], [4096, 2048]]] as Array<Array<[number, number]>> },
+      { type: 2, kind: 'rail', geometry: [[[2048, 0], [2048, 4096]]] as Array<Array<[number, number]>> },
+      { type: 2, kind: 'path', geometry: [[[0, 0], [10, 10]]] as Array<Array<[number, number]>> },
+    ] },
+    { name: 'water', extent: 4096, features: [
+      { type: 2, kind: 'river', geometry: [[[0, 0], [4096, 4096]]] as Array<Array<[number, number]>> },
+      { type: 3, kind: 'lake', geometry: [[[0, 0], [100, 0], [100, 100], [0, 0]]] as Array<Array<[number, number]>> },
+    ] },
+  ];
+  const lines = groundLines(layers, 11, 1121, 594);
+  expect(lines.map(l => l.kind)).toEqual(['highway', 'rail', 'river']);
+  const [lat, lon] = lines[0].points[0];
+  expect(lon).toBeCloseTo(-180 + (1121 / 2048) * 360, 5);
+  // Halfway down the tile: between its north and south edges.
+  const latOf = (ty: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * ty) / 2048))) * 180) / Math.PI;
+  expect(lat).toBeCloseTo(latOf(594.5), 5);
+  // West to east along the middle of the tile.
+  expect(lines[0].points[1][1]).toBeGreaterThan(lon);
 });
