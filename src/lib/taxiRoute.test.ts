@@ -232,3 +232,9 @@ describe('small fields', () => {
     expect(taxiRoute(kop, mid(rw(kop)), parseClearance('HP RWY 07', kop))?.endName).toBe('backtrack to RWY 07');
   });
 });
+
+it('a taxiway named with a description, not a designator, is unnamed (Kalmar\'s "TURNING POINT")', () => {
+  expect(taxiwayName('Taxiway A10')).toBe('A10');
+  expect(taxiwayName('y4')).toBe('Y4');
+  expect(taxiwayName('TURNING POINT')).toBeNull();
+});

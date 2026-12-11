@@ -46,7 +46,11 @@ const dist = (a: LatLon, b: LatLon) => Math.hypot(...local(a, b));
 const bearing = (a: LatLon, b: LatLon) => { const [e, n] = local(a, b); return ((Math.atan2(e, n) * 180) / Math.PI + 360) % 360; };
 
 /** A taxiway's letter as on its sign: "Taxiway C", "TWY C", "APRON TWY D" are C and D. */
-export const taxiwayName = (ref: string | null) => (ref ? ref.replace(/^(apron\s+)?(taxiway|taxibana|twy)\s+/i, '').trim().toUpperCase() : null);
+/** A taxiway's designator ("Taxiway A10" is A10); a description instead ("Turning point", at Kalmar) is no name. */
+export const taxiwayName = (ref: string | null) => {
+  const name = ref ? ref.replace(/^(apron\s+)?(taxiway|taxibana|twy)\s+/i, '').trim().toUpperCase() : null;
+  return name && /^[A-Z0-9]{1,4}$/.test(name) ? name : null;
+};
 /** A holding position's name without "HP": "HP LY" is LY. */
 const holdName = (ref: string | null) => (ref ? ref.replace(/^(hp|holding\s+point)\s+/i, '').trim().toUpperCase() : null);
 
