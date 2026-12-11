@@ -2,7 +2,7 @@ import React from 'react';
 import { useTheme } from '../../context/theme-provider';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Signpost, Timer, TriangleAlert, VolumeX, X } from 'lucide-react';
+import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Signpost, Timer, TriangleAlert, Users, VolumeX, X } from 'lucide-react';
 import {
   acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, ApiError, BASEMAP_TILE_URL, endEmergencyTrack, fetchAirportsAlong,
   fetchAirspacesAlong, fetchMapArea, fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, sendEmergencyBatch, startEmergencyTrack,
@@ -37,6 +37,8 @@ import { GENERIC_EMERGENCY_CHECKLIST, MAYDAY_CALL } from '../../lib/emergencyChe
 import { fullScreen, isNative, keepScreenOn, vibrateWarning, watchPosition } from '../../lib/native';
 import { cachedTileLayer } from '../../lib/tileCache';
 import { relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, trafficNear } from '../../lib/traffic';
+import { ageText, othersNear, relativeHundreds, useActiveGroup } from '../../lib/groupFlight';
+import { useGroupPositions } from '../../lib/useGroupPositions';
 import { departureClimbLabel, DEPARTURE_TURN_FT, runwayEndFor } from '../../lib/departure';
 import { useDeparturePlan } from '../../lib/useDeparturePlan';
 import Hud from './Hud';
@@ -739,6 +741,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const obstacleLayer = React.useRef(L.layerGroup());
   const spotLayer = React.useRef(L.layerGroup());
   const trafficLayer = React.useRef(L.layerGroup());
+  const groupLayer = React.useRef(L.layerGroup());
   /** The last leg and the way in to the runway: drawn by itself, as it changes with the runway. */
   const arrivalLayer = React.useRef(L.layerGroup());
   const dtoLayer = React.useRef(L.layerGroup());
@@ -891,6 +894,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     obstacleLayer.current.addTo(map);
     spotLayer.current.addTo(map);
     trafficLayer.current.addTo(map);
+    groupLayer.current.addTo(map);
     map.attributionControl?.addAttribution(TRAFFIC_CREDIT);
     navaidLayer.current.addTo(map);
     fixLayer.current.addTo(map);
@@ -1119,6 +1123,27 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         .addTo(layer);
     });
   }, [traffic, showTraffic]);
+  // Flying together: our position sent, the others' shown (not in the demo, which only looks). Awareness
+  // only: no warnings from them, their positions as old as their last connection.
+  const group = useActiveGroup();
+  const { members: groupMembers, failed: groupFailed } = useGroupPositions(group, fixRef, started === 'gps' && hasFix, !!started && signedIn);
+  const groupOthers = React.useMemo(() => othersNear(fix, groupMembers ?? []), [fix, groupMembers]);
+  React.useEffect(() => {
+    const layer = groupLayer.current;
+    layer.clearLayers();
+    groupOthers.forEach(m => {
+      const old = ageText(m.ageS);
+      const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      L.marker([m.lat, m.lon], {
+        icon: L.divIcon({ className: `group-marker${old ? ' group-marker--old' : ''}`, iconSize: [28, 28],
+          html: `<svg width="28" height="28" viewBox="0 0 26 26" aria-hidden="true" style="transform: rotate(${m.trackDeg ?? 0}deg)">`
+            + '<path d="M13 3 L19 21 L13 17 L7 21 Z"/></svg>' }),
+        keyboard: false, title: m.callSign, zIndexOffset: 600,
+      }).bindTooltip(upright(esc(`${relativeHundreds(m.dAltFt)} ${m.callSign}${old ? ` · ${old}` : ''}`.trim())),
+        { permanent: true, direction: 'right', offset: [8, 0], className: 'route-map-label group-label' })
+        .addTo(layer);
+    });
+  }, [groupOthers]);
   // Whatever the layer shows: the one ahead is always called out.
   const ahead = React.useMemo(
     () => (fix && obstaclesHere
@@ -2516,6 +2541,16 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               trafficFailed ? '' : trafficList == null ? '…' : String(traffic.length),
               trafficFailed ? 'Traffic: no connection' : trafficList == null ? 'Traffic: looking…'
                 : `Traffic: ${traffic.length} within ${TRAFFIC_RANGE_NM} NM (ADS-B only)`));
+          }
+          if (group && started && signedIn) {
+            const others = (groupMembers ?? []).filter(m => !m.me).length;
+            items.push(item('group', groupFailed ? 'bg-slate-700 text-slate-300' : 'bg-violet-700 text-white',
+              groupFailed ? <CloudOff className={icon}/> : <Users className={icon}/>,
+              groupFailed ? '' : groupMembers == null ? '…' : `${groupOthers.length}/${others}`,
+              groupFailed ? 'Flying together: no connection (positions shown are getting old)'
+                : groupMembers == null ? 'Flying together: connecting…'
+                  : `Flying together${group.name ? ` (${group.name})` : ''}: ${groupOthers.length} of ${others} seen, as ${group.callSign}`,
+              'group-status'));
           }
           if (blockLog.offBlockAt != null) {
             const times: Array<[string, number | null]> = [['Off block', blockLog.offBlockAt], ['T/O', blockLog.takeoffAt],

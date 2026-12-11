@@ -46,6 +46,7 @@ import { swedenControlAlong } from '../lib/swedenControl';
 import {useAltitudeForecasts, useClimbRates, useCruiseAltitude, useEnrouteForecast, useForecastsAt, useSuggestMax, validAltitude, validRate} from '../lib/useEnrouteForecast';
 import {type OkPlan, suggestAltitudes} from '../lib/suggestAltitude';
 import {type AltitudeHold, CIRCUIT_HEIGHT_FT, cruiseTas, legsOf, levelAt, type PathPoint, planRoute, roundUpTo5, steppedPath, tidyHolds, trueAirspeed, type VerticalProfile} from '../lib/enroute';
+import GroupFlightBanner from './route/GroupFlightBanner';
 import SharedRouteBanner from './route/SharedRouteBanner';
 import {useRouteWeather} from '../lib/useRouteWeather';
 import type {RouteWeather} from '../types/route';
@@ -1173,6 +1174,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
 
       <div className="mb-5 space-y-3 empty:hidden print:hidden">
         <SharedRouteBanner signedIn={userId !== null} onUse={loadRouteWithAltitudes}/>
+        <GroupFlightBanner signedIn={userId !== null} registration={metaNow?.kind === 'airframe' ? metaNow.registration : null}/>
         {clubLink && <ClubLinkBanner code={clubLink} catalog={catalog}/>}
       </div>
 
@@ -1250,6 +1252,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
               climb={vyKt > 0 && validRate(climbRates.climbFpm) ? { fpm: climbRates.climbFpm, kt: vyKt } : null}
               route={route}
               onChange={setRoute}
+              registration={metaNow?.kind === 'airframe' ? metaNow.registration : null}
               altitudes={routeAltitudes}
               onLoad={loadRouteWithAltitudes}
               clearance={clearance}

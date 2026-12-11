@@ -7,6 +7,7 @@ import type { AltitudeChange } from '../types/route';
 import { isNative, WEB_APP_URL } from './native';
 import { parsePosition } from './routePoint';
 import type { PlannedRoute, RouteAltitudes } from './route';
+import { GROUP_PARAM } from './groupFlight';
 
 export const ROUTE_PARAM = 'r';
 const CRUISE_PARAM = 'ft', CHANGE_PARAM = 'ch', NAME_PARAM = 'n';
@@ -27,7 +28,7 @@ export interface LinkedRoute {
 }
 
 /** The link for a route, pointing at the web app (the apps open it too). */
-export function routeLink(route: PlannedRoute, altitudes?: RouteAltitudes | null, name?: string | null): string | null {
+export function routeLink(route: PlannedRoute, altitudes?: RouteAltitudes | null, name?: string | null, groupCode?: string | null): string | null {
   const codes = [route.from, ...route.via, route.to].filter(Boolean).map(c => c.trim().toUpperCase());
   if (codes.length < MIN_POINTS || codes.length > MAX_POINTS || !codes.every(isCode)) return null;
   const params = new URLSearchParams();
@@ -40,6 +41,8 @@ export function routeLink(route: PlannedRoute, altitudes?: RouteAltitudes | null
     });
   }
   if (name?.trim()) params.set(NAME_PARAM, name.trim().slice(0, MAX_NAME));
+  // A group flight to join with it (see groupFlight).
+  if (groupCode) params.set(GROUP_PARAM, groupCode);
   const page = isNative() ? WEB_APP_URL : `${window.location.origin}${window.location.pathname}`;
   return `${page}?${params.toString()}`;
 }

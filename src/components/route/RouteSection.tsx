@@ -46,6 +46,8 @@ interface RouteSectionProps {
   /** Where the departure default came from, e.g. "Västerås Flygklubb's home airfield". */
   defaultNote: string | null;
   signedIn: boolean;
+  /** The aircraft's registration (own or club aircraft), offered as the call sign when flying together. */
+  registration?: string | null;
   /** The way in to the arrival's runway, drawn on the map; with the runways to choose from. */
   arrival?: ArrivalPlan | null;
   landingOptions?: RunwayEnd[];
@@ -56,7 +58,7 @@ const pad3 = (n: number) => String(Math.round(n)).padStart(3, '0');
 
 /** Departure, waypoints and arrival, and the weather at each and along the way. */
 const RouteSection: React.FC<RouteSectionProps> = ({
-  route, onChange, altitudes, onLoad, weather, maxCrosswindKt, onUseLocation, locating, locationError, defaultNote, signedIn, climb,
+  route, onChange, altitudes, onLoad, weather, maxCrosswindKt, onUseLocation, locating, locationError, defaultNote, signedIn, climb, registration = null,
   arrival = null, landingOptions = [], onLandingChange, clearance = null, onPlanning,
 }) => {
   const { data } = weather;
@@ -109,7 +111,7 @@ const RouteSection: React.FC<RouteSectionProps> = ({
         <p className="text-xs text-muted-foreground">Departure, optional waypoints and arrival.</p>
         <div className="flex flex-wrap gap-2">
           <ImportFlightPlanButton route={route} onImport={onChange}/>
-          <ShareRouteButton route={route} altitudes={altitudes}/>
+          <ShareRouteButton route={route} altitudes={altitudes} signedIn={signedIn} registration={registration}/>
           {signedIn && <SavedRoutesButton route={route} altitudes={altitudes} onLoad={onLoad ?? onChange}/>}
         </div>
       </div>

@@ -380,6 +380,28 @@ input::-webkit-inner-spin-button {
   font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+/* Flying together: the others in the group, violet (not traffic's colours: no warnings from them); faded when old. */
+.group-marker {
+  background: none;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.group-marker svg path {
+  fill: #7c3aed;
+  stroke: #ffffff;
+  stroke-width: 1.5;
+}
+.group-marker--old {
+  opacity: 0.55;
+}
+.route-map .leaflet-tooltip.group-label {
+  font-size: 11px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #6d28d9;
+}
 /* The trend line's minute ticks: a dot, and the time beside it. */
 .trend-tick {
   background: none;

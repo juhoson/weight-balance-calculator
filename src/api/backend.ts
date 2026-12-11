@@ -382,6 +382,52 @@ export function fetchSharedRoute(token: string): Promise<SharedRoute> {
   return request<SharedRoute>(`/api/shared-routes/${encodeURIComponent(token)}`);
 }
 
+/** A member of a group flight; the position null until one is sent, or when too old to show (15 min). */
+export interface GroupMember {
+  callSign: string;
+  me: boolean;
+  lat: number | null;
+  lon: number | null;
+  altFt: number | null;
+  trackDeg: number | null;
+  gsKt: number | null;
+  positionAt: string | null;
+}
+
+/** A group flight: the members (with positions) only for a member. */
+export interface GroupFlight {
+  code: string;
+  name: string | null;
+  createdBy: string | null;
+  expiresAt: string;
+  memberCount: number;
+  member: boolean;
+  members: GroupMember[];
+}
+
+const groupPath = (code: string) => `/api/group-flights/${encodeURIComponent(code)}`;
+
+export function createGroupFlight(name: string | null, callSign: string): Promise<GroupFlight> {
+  return request<GroupFlight>('/api/group-flights', { method: 'POST', body: JSON.stringify({ name, callSign }) });
+}
+
+export function fetchGroupFlight(code: string): Promise<GroupFlight> {
+  return request<GroupFlight>(groupPath(code));
+}
+
+export function joinGroupFlight(code: string, callSign: string): Promise<GroupFlight> {
+  return request<GroupFlight>(`${groupPath(code)}/members`, { method: 'POST', body: JSON.stringify({ callSign }) });
+}
+
+/** Where we are; the group back, with the others. */
+export function sendGroupPosition(code: string, p: { lat: number; lon: number; altFt: number | null; trackDeg: number | null; gsKt: number | null; at: number }): Promise<GroupFlight> {
+  return request<GroupFlight>(`${groupPath(code)}/position`, { method: 'POST', body: JSON.stringify(p) });
+}
+
+export function leaveGroupFlight(code: string): Promise<void> {
+  return request<void>(`${groupPath(code)}/members/me`, { method: 'DELETE' });
+}
+
 /** What the signed-in user may administer (nothing, for most). */
 export function fetchAdminAccess(): Promise<AdminAccess> {
   return request<AdminAccess>('/api/admin/access');
