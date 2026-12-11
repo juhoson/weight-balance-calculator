@@ -1,10 +1,13 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.flightplanningtool.app",
       "sha256_cert_fingerprints": [
+        "9D:76:11:64:CD:71:06:9A:28:BC:60:C8:DB:72:59:58:9A:20:91:75:C4:75:CF:42:65:40:C3:B8:9F:0B:F1:3B",
         "7F:EC:79:3F:57:AD:2B:32:59:CF:11:32:4D:60:5C:5B:E4:E6:00:BD:27:F5:8C:44:F4:1F:95:F6:88:09:C4:96"
       ]
     }
