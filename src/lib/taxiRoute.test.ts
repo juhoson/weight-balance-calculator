@@ -1,7 +1,9 @@
-import type { AirportLayout } from './airportLayout';
+import { type AirportLayout, layoutRunway, sameRunwayEnd } from './airportLayout';
 import { apronChoices, arrivalApron, demoClearance, demoParking, parseClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
 import esow from './__fixtures__/layout-ESOW.json';
 import essb from './__fixtures__/layout-ESSB.json';
+import kopingLayout from './__fixtures__/layout-ESVQ.json';
+import johannisbergLayout from './__fixtures__/layout-ESSX.json';
 
 const ESOW = esow as AirportLayout, ESSB = essb as AirportLayout;
 const m = (a: LatLon, b: LatLon) => Math.hypot((b[0] - a[0]) * 111_320, (b[1] - a[1]) * 111_320 * Math.cos((a[0] * Math.PI) / 180));
@@ -170,5 +172,63 @@ describe('named aprons (Västerås: apron 4 for GA, apron 2 by the flight museum
     expect(arrivalApron('ESOW', layout)).toBe('APRON 4');
     expect(arrivalApron('ESSB', essb as AirportLayout)).toBe('APRON');
     expect(arrivalApron('ESOW', null)).toBe('APRON');
+  });
+});
+
+describe('small fields', () => {
+  const kop = kopingLayout as AirportLayout, jo = johannisbergLayout as AirportLayout;
+  const mid = (pts: Array<[number, number]>): LatLon => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  const d = (a: LatLon, b: LatLon) => Math.hypot((a[0] - b[0]) * 111320, (a[1] - b[1]) * 111320 * Math.cos((a[0] * Math.PI) / 180));
+  const rw = (l: AirportLayout) => l.features.find(f => f.kind === 'runway')!.points as LatLon[];
+
+  it('Köping (a grass strip, no taxiways mapped): along the runway to its end, backtracking', () => {
+    const [a, b] = [rw(kop)[0], rw(kop)[rw(kop).length - 1]];
+    const middle = mid([a, b]);
+    const to07 = taxiRoute(kop, middle, parseClearance('HP RWY 07', kop))!;
+    expect(to07).toMatchObject({ backtrack: true, endName: 'backtrack to RWY 07' });
+    // RWY 07 starts at the west end (it runs ~070° from there); about half the 700 m runway away.
+    const west = a[1] < b[1] ? a : b;
+    expect(d(to07.points[to07.points.length - 1], west)).toBeLessThan(5);
+    expect(to07.lengthM).toBeGreaterThan(250);
+    expect(to07.lengthM).toBeLessThan(450);
+    expect(to07.refs.every(r => r === 'RWY 07/25')).toBe(true);
+    // At the threshold already: nothing to backtrack.
+    expect(taxiRoute(kop, west, parseClearance('HP RWY 07', kop))?.backtrack).toBeFalsy();
+  });
+
+  it('Köping: no apron on the map, so to the hangars (off the runway where it passes nearest them)', () => {
+    const [a, b] = [rw(kop)[0], rw(kop)[rw(kop).length - 1]];
+    const r = taxiRoute(kop, a, parseClearance('APRON', kop))!;
+    expect(r.endName).toBe('the hangars');
+    const hangars = kop.features.filter(f => f.kind === 'hangar');
+    const end = r.points[r.points.length - 1];
+    // On a hangar's wall: its sides sampled every metre or so.
+    const walls = hangars.flatMap(h => (h.points as LatLon[]).slice(1).flatMap((q, k) => {
+      const p0 = (h.points as LatLon[])[k], n = Math.max(1, Math.ceil(d(p0, q)));
+      return Array.from({ length: n + 1 }, (_, i): LatLon => [p0[0] + ((q[0] - p0[0]) * i) / n, p0[1] + ((q[1] - p0[1]) * i) / n]);
+    }));
+    expect(Math.min(...walls.map(p => d(p, end)))).toBeLessThan(3);
+    // Off the runway towards them: the last piece leaves the runway.
+    expect(r.refs[r.refs.length - 1]).toBeNull();
+    void b;
+  });
+
+  it('Johannisberg: on its taxiways from the apron to a runway; on the runway after landing, back along it', () => {
+    const apron = mid(jo.features.find(f => f.kind === 'apron')!.points as LatLon[]);
+    const out = taxiRoute(jo, apron, parseClearance('HP RWY 23', jo))!;
+    expect(out.backtrack).toBeFalsy();
+    expect(out.lengthM).toBeGreaterThan(300);
+    const landed = mid(rw(jo));
+    expect(taxiRoute(jo, landed, parseClearance('HP RWY 05', jo))).toMatchObject({ backtrack: true });
+    expect(taxiRoute(jo, landed, parseClearance('APRON', jo))?.endName).toBe('the apron');
+  });
+
+  it('a runway one number off on the map is the same end (Köping: 06/24 in the runway data, 07/25 on the map)', () => {
+    expect(sameRunwayEnd('06', '07')).toBe(true);
+    expect(sameRunwayEnd('36', '01')).toBe(true);
+    expect(sameRunwayEnd('06', '08')).toBe(false);
+    expect(sameRunwayEnd('12L', '13R')).toBe(false);
+    expect(layoutRunway(kop, '24')).toMatchObject({ name: '25' });
+    expect(taxiRoute(kop, mid(rw(kop)), parseClearance('HP RWY 07', kop))?.endName).toBe('backtrack to RWY 07');
   });
 });

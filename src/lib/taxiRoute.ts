@@ -4,7 +4,7 @@
  * has them (lib/airportLayout). Only the taxiways named are used, with short unnamed links between
  * them where the map has those. A picture to follow, not a clearance: the map can be wrong or old.
  */
-import type { AirportLayout, LayoutFeature } from './airportLayout';
+import { type AirportLayout, type LayoutFeature, layoutRunway } from './airportLayout';
 
 export type LatLon = [number, number];
 
@@ -34,6 +34,8 @@ export interface TaxiRoute {
   endName: string;
   /** Short of a runway with no holding position mapped there: stopped well short of it instead. */
   holdGuessed: boolean;
+  /** Along the runway to its threshold (a small field with no taxiway there): it needs the runway to be clear. */
+  backtrack?: boolean;
 }
 
 const R = 6371000;
@@ -201,18 +203,16 @@ function nearestOn(p: LatLon, line: LatLon[]): { at: LatLon; m: number; seg: num
 
 /** The runway with this designator at one of its ends, and that end (its threshold). */
 function runwayEnd(layout: AirportLayout, designator: string): { f: LayoutFeature; threshold: LatLon } | null {
-  for (const f of layout.features) {
-    if (f.kind !== 'runway' || f.points.length < 2 || !f.ref) continue;
-    const names = f.ref.split('/').map(s => s.trim().toUpperCase());
-    if (!names.includes(designator)) continue;
-    const first = f.points[0], last = f.points[f.points.length - 1];
-    // The threshold of 01 is the end a takeoff on 01 starts from: the runway runs ~010° from it.
-    const h = parseInt(designator, 10) * 10;
-    const along = bearing(first, last);
-    const forward = Math.abs((((along - h) % 360) + 540) % 360 - 180) <= 90;
-    return { f, threshold: forward ? first : last };
-  }
-  return null;
+  // Named so on the map, or one number off (see sameRunwayEnd).
+  const way = layoutRunway(layout, designator);
+  if (!way) return null;
+  const { f } = way;
+  const first = f.points[0], last = f.points[f.points.length - 1];
+  // The threshold of 01 is the end a takeoff on 01 starts from: the runway runs ~010° from it.
+  const h = parseInt(way.name, 10) * 10;
+  const along = bearing(first, last);
+  const forward = Math.abs((((along - h) % 360) + 540) % 360 - 180) <= 90;
+  return { f, threshold: forward ? first : last };
 }
 
 /** Stop this far short of a runway's centre line where no holding position is mapped, m (beyond half its width). */
@@ -223,6 +223,70 @@ const HOLD_GUESS_M = 60;
  * where it meets the one before), to the destination. Null when the map can't join them up.
  */
 export function taxiRoute(layout: AirportLayout, from: LatLon, clearance: TaxiClearance): TaxiRoute | null {
+  const r = taxiwayRoute(layout, from, clearance);
+  const to = clearance.to;
+  // A small field (a grass strip with no taxiways mapped, or none to the runway's end): along the runway
+  // to its threshold, as one backtracks there. Also when on the runway already, away from that end.
+  if (to?.kind === 'runway' && clearance.via.length === 0 && (!r || r.lengthM < HERE_M)) {
+    const rwy = runwayEnd(layout, to.runway);
+    if (rwy && dist(from, rwy.threshold) > BACKTRACK_MIN_M) {
+      const along = alongRunway(rwy.f, from, rwy.threshold);
+      if (along) return { ...along, crosses: [], endName: `backtrack to RWY ${to.runway}`, holdGuessed: false, backtrack: true };
+    }
+  }
+  // No apron on the map: towards the hangars (where small fields park), along the taxiways, or the runway.
+  if (to?.kind === 'apron' && !to.ref && !r && !layout.features.some(f => f.kind === 'apron' && f.points.length >= 3)) {
+    const hangars = layout.features.filter(f => f.kind === 'hangar' && f.points.length >= 3);
+    if (hangars.length > 0) {
+      const nearestHangar = (p: LatLon) => hangars.map(h => ({ h, near: nearestOn(p, h.points) })).filter(x => x.near)
+        .sort((a, b) => (a.near?.m ?? 0) - (b.near?.m ?? 0))[0];
+      const onTaxiways = taxiwayRoute({ ...layout, features: [...layout.features, ...hangars.map(h => ({ ...h, kind: 'apron' }))] }, from, clearance);
+      // Only if the taxiways get there (with none, the search stops wherever it can).
+      const reaches = (q: LatLon) => (nearestHangar(q)?.near?.m ?? Infinity) <= 40;
+      if (onTaxiways && reaches(onTaxiways.points[onTaxiways.points.length - 1])) return { ...onTaxiways, endName: 'the hangars' };
+      const runway = layout.features.filter(f => f.kind === 'runway' && f.points.length >= 2)
+        .sort((a, b) => (nearestOn(from, a.points)?.m ?? Infinity) - (nearestOn(from, b.points)?.m ?? Infinity))[0];
+      const target = runway ? nearestHangar(from) : undefined;
+      if (runway && target?.near) {
+        // Off the runway where it passes nearest the hangars, to their edge.
+        const off = nearestOn(target.near.at, runway.points);
+        const along = off ? alongRunway(runway, from, off.at) : null;
+        if (along && off) {
+          const edge = nearestOn(off.at, target.h.points)?.at ?? target.near.at;
+          const points = [...along.points, edge];
+          return { points, refs: [...along.refs, null], lengthM: along.lengthM + dist(off.at, edge), crosses: [], endName: 'the hangars', holdGuessed: false };
+        }
+      }
+    }
+  }
+  return r;
+}
+
+/** A route shorter than this is no route: the aircraft is there, m. */
+export const HERE_M = 15;
+/** Backtracked only when the threshold is further than this, m. */
+const BACKTRACK_MIN_M = 60;
+
+/** From where the aircraft is onto a runway (straight to its centre line) and along it to `to` (a point on it). */
+function alongRunway(f: LayoutFeature, from: LatLon, to: LatLon): { points: LatLon[]; refs: Array<string | null>; lengthM: number } | null {
+  const a = nearestOn(from, f.points), b = nearestOn(to, f.points);
+  if (!a || !b) return null;
+  const ref = `RWY ${f.ref ?? ''}`.trim();
+  const pos = (n: { seg: number; t: number }) => n.seg + n.t;
+  const line: LatLon[] = [a.at];
+  if (pos(a) < pos(b)) for (let k = a.seg + 1; k <= b.seg; k++) line.push(f.points[k]);
+  else for (let k = a.seg; k > b.seg; k--) line.push(f.points[k]);
+  line.push(b.at);
+  const onto = dist(from, a.at) > 3;
+  const points: LatLon[] = onto ? [from, ...line] : line;
+  // One a piece (points[k] to points[k + 1]): onto the runway off it, then along it.
+  const refs: Array<string | null> = points.slice(1).map((_, k) => (onto && k === 0 ? null : ref));
+  const lengthM = points.slice(1).reduce((t, p, k) => t + dist(points[k], p), 0);
+  return { points, refs, lengthM };
+}
+
+/** Along the taxiways (see taxiRoute). */
+function taxiwayRoute(layout: AirportLayout, from: LatLon, clearance: TaxiClearance): TaxiRoute | null {
   const g = graphOf(layout);
   const via = clearance.via;
   if (g.at.length === 0) return null;

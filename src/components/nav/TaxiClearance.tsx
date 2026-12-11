@@ -1,7 +1,7 @@
 import React from 'react';
 import type { AirportLayout } from '../../lib/airportLayout';
 import type { RunwayWindCheck } from '../../lib/wind';
-import { apronChoices, fieldNames, parseClearance, taxiRoute, type LatLon, type TaxiClearance as Clearance, type TaxiRoute } from '../../lib/taxiRoute';
+import { apronChoices, fieldNames, HERE_M, parseClearance, taxiRoute, type LatLon, type TaxiClearance as Clearance, type TaxiRoute } from '../../lib/taxiRoute';
 
 interface Props {
   code: string;
@@ -29,6 +29,8 @@ export function clearanceText(c: Clearance, route: TaxiRoute | null): string {
 const TaxiClearance: React.FC<Props> = ({ code, layout, from, current, suggested, onShow, onClear, windCheck }) => {
   const [text, setText] = React.useState(current ?? '');
   const names = React.useMemo(() => fieldNames(layout), [layout]);
+  // No taxiways at all on the map (a grass strip): said so, rather than that they don't join up.
+  const noTaxiways = !layout.features.some(f => f.kind === 'taxiway');
   const clearance = React.useMemo(() => parseClearance(text ? text : '', layout), [text, layout]);
   const withTo = React.useMemo(() => (clearance.to || !text.trim() ? clearance : parseClearance(`${text} ${suggested}`, layout)), [clearance, text, suggested, layout]);
   const route = React.useMemo(() => (withTo.via.length || withTo.to ? taxiRoute(layout, from, withTo) : null), [layout, from, withTo]);
@@ -68,9 +70,13 @@ const TaxiClearance: React.FC<Props> = ({ code, layout, from, current, suggested
 
       {(withTo.via.length > 0 || withTo.to) && (
         <div className={`rounded-md px-3 py-2 ${route ? 'bg-fuchsia-950' : 'bg-amber-900/60'}`} data-testid="taxi-preview">
-          <p className="font-semibold">{clearanceText(withTo, route)}{route ? ` · ${m(route.lengthM)}` : ''}</p>
+          <p className="font-semibold">{clearanceText(withTo, route)}{route ? (route.lengthM < HERE_M ? ' · you are there' : ` · ${m(route.lengthM)}`) : ''}</p>
           {!clearance.to && text.trim() && <p className="text-xs text-slate-300">No destination given: to {suggested.replace(/^HP /, 'holding point ').toLowerCase()}.</p>}
-          {!route && <p className="text-xs text-amber-100">These taxiways don&apos;t join up on the map from here{withTo.to ? ' to there' : ''}: check the order, or the chart.</p>}
+          {!route && (noTaxiways
+            ? <p className="text-xs text-amber-100">No taxiways are mapped at {code}{withTo.to?.kind === 'apron' ? ', nor an apron or hangars' : ''}: taxi by the field&apos;s chart.</p>
+            : <p className="text-xs text-amber-100">These taxiways don&apos;t join up on the map from here{withTo.to ? ' to there' : ''}: check the order, or the chart.</p>)}
+          {route?.backtrack && <p className="text-xs text-slate-200" data-testid="taxi-backtrack">Along the runway to its end (backtrack): only with it clear. Announce it on the frequency, or get it from the tower.</p>}
+          {route?.endName === 'the hangars' && <p className="text-xs text-slate-300">No apron on the map here: to the hangars.</p>}
           {route?.crosses.map(r => <p key={r} className="text-xs font-semibold text-amber-200">Crosses RWY {r}: hold short and get a clearance to cross.</p>)}
           {(() => {
             const rwy = route && /\bRWY (\d{2}[LRC]?)$/.exec(route.endName)?.[1];

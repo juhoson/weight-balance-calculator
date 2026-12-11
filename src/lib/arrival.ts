@@ -7,7 +7,7 @@
  * with the way the route comes in; the pilot can choose another.
  */
 import type { AirportInfo, AirspaceView, Metar, Runway } from '../types/route';
-import { type AirportLayout, runwayEnds as layoutRunwayEnds } from './airportLayout';
+import { type AirportLayout, layoutRunway, runwayEnds as layoutRunwayEnds } from './airportLayout';
 import { airspacesHere } from './navigation';
 import { courseDeg } from './openMeteo';
 import { runwayWinds, seasonalRunways } from './wind';
@@ -97,8 +97,8 @@ export function endAt(r: Runway, runway: string): At | null {
  * reference point (most small fields have it mid-runway; a large one's is often between runways).
  */
 export function thresholdOf(arr: AirportInfo, end: RunwayEnd, layout?: AirportLayout | null): At {
-  const way = layout?.features.find(f => f.kind === 'runway' && f.ref?.split('/').map(s => s.trim()).includes(end.runway));
-  const mapped = way ? layoutRunwayEnds(way, 0).find(e => e.label === end.runway) : null;
+  const way = layoutRunway(layout, end.runway);
+  const mapped = way ? layoutRunwayEnds(way.f, 0).find(e => e.label.toUpperCase() === way.name) : null;
   if (mapped) return { lat: mapped.at[0], lon: mapped.at[1] };
   if (end.at) return end.at;
   const halfNm = (end.lengthFt ?? 2600) / 2 / FT_PER_NM;

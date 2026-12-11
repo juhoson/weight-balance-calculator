@@ -5,7 +5,7 @@
  * orientation only: the GPS altitude can be tens of metres off and there is no gyro.
  */
 import type { AirportInfo } from '../types/route';
-import { type AirportLayout, runwayEnds } from './airportLayout';
+import { type AirportLayout, layoutRunway, runwayEnds } from './airportLayout';
 import { endAt } from './arrival';
 
 type At = { lat: number; lon: number };
@@ -139,15 +139,16 @@ export function runwayPicture(
  */
 export function horizonRunwayOf(field: AirportInfo, end: { runway: string; headingDeg: number; lengthFt: number | null },
   threshold: At, layout?: AirportLayout | null): HorizonRunway {
-  const way = layout?.features.find(f => f.kind === 'runway' && f.ref?.split('/').map(x => x.trim()).includes(end.runway));
+  const way = layoutRunway(layout, end.runway);
   const data = (field.runways ?? []).find(r => r.le === end.runway || r.he === end.runway);
   const other = data ? (data.le === end.runway ? data.he : data.le) : null;
-  const mappedFar = way && other ? runwayEnds(way, 0).find(e => e.label === other) : null;
+  // The map's other end (its own name for it: the map may number the runway one off the data).
+  const mappedFar = way && other ? runwayEnds(way.f, 0).find(e => e.label.toUpperCase() !== way.name) : null;
   const far = mappedFar ? { lat: mappedFar.at[0], lon: mappedFar.at[1] }
     : (data && other ? endAt(data, other) : null) ?? endAlong(threshold, end.headingDeg, end.lengthFt ?? data?.lengthFt ?? 2600);
   return {
     ident: end.runway, start: threshold, end: far,
-    widthM: way?.widthM && way.widthM > 5 ? way.widthM : defaultWidthM(end.lengthFt ?? data?.lengthFt),
+    widthM: way?.f.widthM && way.f.widthM > 5 ? way.f.widthM : defaultWidthM(end.lengthFt ?? data?.lengthFt),
     elevationFt: field.elevationFt ?? 0,
   };
 }

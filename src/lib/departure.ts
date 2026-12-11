@@ -4,6 +4,7 @@
  */
 import type { AirportInfo, Metar, Runway } from '../types/route';
 import { endAt } from './arrival';
+import { sameRunwayEnd } from './airportLayout';
 import { courseDeg } from './openMeteo';
 import { runwayWinds, seasonalRunways } from './wind';
 
@@ -33,6 +34,12 @@ function ends(runways: Runway[]): Array<{ runway: string; headingDeg: number }> 
   return runways.flatMap(r => ([[r.le, r.leHeadingTrue], [r.he, r.heHeadingTrue]] as Array<[string, number | null]>)
     .filter(([name, h]) => !!name && !name.startsWith('H') && h !== null && h !== undefined)
     .map(([runway, headingDeg]) => ({ runway, headingDeg: headingDeg as number })));
+}
+
+/** A runway end by name, with its true heading: named so, else one number off (the map may number it so). */
+export function runwayEndFor(runways: Runway[], name: string): { runway: string; headingDeg: number } | undefined {
+  const all = ends(runways);
+  return all.find(e => e.runway === name) ?? all.find(e => sameRunwayEnd(e.runway, name));
 }
 
 /** A runway end's threshold, when the runway data has it. */
@@ -65,8 +72,8 @@ export interface TakeoffRunway {
 export function takeoffRunway(dep: AirportInfo, metar: Metar | null, next: At, date = new Date(), cleared?: string | null): TakeoffRunway | null {
   const usable = seasonalRunways(dep.runways ?? [], date, dep.lat).usable;
   const lengthOf = (runway: string) => usable.find(r => r.le === runway || r.he === runway)?.lengthFt ?? null;
-  // The one the taxi clearance gives ("holding point RWY 19"), whatever the wind.
-  const given = cleared ? ends(usable).find(e => e.runway === cleared) : undefined;
+  // The one the taxi clearance gives ("holding point RWY 19"), whatever the wind (by the map's name: one number off is the same end).
+  const given = cleared ? runwayEndFor(usable, cleared) : undefined;
   if (given) return { ...given, lengthFt: lengthOf(given.runway), at: thresholdAt(usable, given.runway), by: 'cleared' };
   const course = courseDeg(dep.lat, dep.lon, next.lat, next.lon);
   const wind = runwayWinds(metar, usable)[0];

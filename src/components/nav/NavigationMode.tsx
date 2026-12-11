@@ -37,7 +37,7 @@ import { GENERIC_EMERGENCY_CHECKLIST, MAYDAY_CALL } from '../../lib/emergencyChe
 import { fullScreen, isNative, keepScreenOn, vibrateWarning, watchPosition } from '../../lib/native';
 import { cachedTileLayer } from '../../lib/tileCache';
 import { relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, trafficNear } from '../../lib/traffic';
-import { departureClimbLabel, DEPARTURE_TURN_FT } from '../../lib/departure';
+import { departureClimbLabel, DEPARTURE_TURN_FT, runwayEndFor } from '../../lib/departure';
 import { useDeparturePlan } from '../../lib/useDeparturePlan';
 import Hud from './Hud';
 import { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
@@ -1296,9 +1296,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const departureMetar = trip?.points?.find(p => p.role === 'DEPARTURE')?.metar ?? null;
   const ageOf = (m: typeof arrivalMetar) => (m?.observedAt && fix ? (fix.at - Date.parse(m.observedAt)) / 60_000 : null);
   const departureWind = (runway: string) => {
-    const r = trip?.departure.runways?.find(x => x.le === runway || x.he === runway);
-    const heading = r ? (r.le === runway ? r.leHeadingTrue : r.heHeadingTrue) : null;
-    return heading == null ? null : runwayWindCheck(departureMetar, heading, 'takeoff', maxCrosswindKt, ageOf(departureMetar));
+    const end = runwayEndFor(trip?.departure.runways ?? [], runway);
+    return end ? runwayWindCheck(departureMetar, end.headingDeg, 'takeoff', maxCrosswindKt, ageOf(departureMetar)) : null;
   };
   const takeoffWind = takeoff && fix && trip && blockLog.takeoffAt == null && (fix.speedKt ?? 0) < 40
     && distanceNm(fix.lat, fix.lon, trip.departure.lat, trip.departure.lon) <= 3

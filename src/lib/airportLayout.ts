@@ -23,8 +23,8 @@ type LatLon = [number, number];
 /** A field seldom changes: a copy on the device is used for a month (and offline, whatever its age). */
 const KEEP_MS = 30 * 24 * 3600 * 1000;
 const STORE_KEY = (code: string) => `airportLayout.v1.${code}`;
-/** What the server's layouts hold now (2: aprons drawn as multipolygons too): an older copy is fetched again when it can be, and used meanwhile and offline. */
-const LAYOUT_VERSION = 2;
+/** What the server's layouts hold now (2: aprons drawn as multipolygons too; 3: hangars): an older copy is fetched again when it can be, and used meanwhile and offline. */
+const LAYOUT_VERSION = 3;
 const loaded = new Map<string, Promise<AirportLayout | null>>();
 
 function stored(code: string): { at: number; layout: AirportLayout; v?: number } | null {
@@ -114,6 +114,32 @@ export const metersPerPixel = (lat: number, zoom: number) => (156543.03 * Math.c
 function bearing(a: LatLon, b: LatLon): number {
   const [e, n] = local(a, b);
   return ((Math.atan2(e, n) * 180) / Math.PI + 360) % 360;
+}
+
+/**
+ * Runway names for the same end: equal, or one number apart with the same L/R/C (a runway is renumbered
+ * as the magnetic variation drifts, and the map and the runway data are not always updated together:
+ * Köping's 06/24 is 07/25 on the map).
+ */
+export function sameRunwayEnd(a: string, b: string): boolean {
+  const pa = /^(\d{1,2})([LRC]?)$/.exec(a.trim().toUpperCase()), pb = /^(\d{1,2})([LRC]?)$/.exec(b.trim().toUpperCase());
+  if (!pa || !pb) return a.trim().toUpperCase() === b.trim().toUpperCase();
+  if (pa[2] !== pb[2]) return false;
+  const d = Math.abs(Number(pa[1]) - Number(pb[1])) % 36;
+  return Math.min(d, 36 - d) <= 1;
+}
+
+/** The field's runway on the map for a designator, and the name its end has there: named so, else one number off. */
+export function layoutRunway(layout: AirportLayout | null | undefined, designator: string): { f: LayoutFeature; name: string } | null {
+  const runways = (layout?.features ?? []).filter(f => f.kind === 'runway' && f.ref && f.points.length >= 2);
+  const namesOf = (f: LayoutFeature) => (f.ref ?? '').split('/').map(s => s.trim().toUpperCase()).filter(Boolean);
+  const want = designator.trim().toUpperCase();
+  for (const f of runways) if (namesOf(f).includes(want)) return { f, name: want };
+  for (const f of runways) {
+    const name = namesOf(f).find(n => sameRunwayEnd(n, want));
+    if (name) return { f, name };
+  }
+  return null;
 }
 
 /**
