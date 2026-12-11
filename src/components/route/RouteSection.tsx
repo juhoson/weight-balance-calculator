@@ -8,6 +8,7 @@ import { LowRouteWarning, type RouteClearance } from './HeightAboveGround';
 import { useVfrPlanner, VfrRouteBanner } from './VfrRoutePlan';
 import OfflineMapStatus from './OfflineMapStatus';
 import SavedRoutesButton from './SavedRoutesDialog';
+import ShareRouteButton from './ShareRouteDialog';
 import ImportFlightPlanButton, { MAX_IMPORTED_WAYPOINTS } from './ImportFlightPlanDialog';
 import { Button } from '../ui/Button';
 import Curtain from '../ui/Curtain';
@@ -108,6 +109,7 @@ const RouteSection: React.FC<RouteSectionProps> = ({
         <p className="text-xs text-muted-foreground">Departure, optional waypoints and arrival.</p>
         <div className="flex flex-wrap gap-2">
           <ImportFlightPlanButton route={route} onImport={onChange}/>
+          <ShareRouteButton route={route} altitudes={altitudes}/>
           {signedIn && <SavedRoutesButton route={route} altitudes={altitudes} onLoad={onLoad ?? onChange}/>}
         </div>
       </div>

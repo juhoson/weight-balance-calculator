@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["Z3WAM4NX76.com.flightplanningtool.app"],
+        "components": [
+          { "/": "/plan/*", "?": { "r": "?*" }, "comment": "A route link (the route in it)" },
+          { "/": "/plan/*", "?": { "route": "?*" }, "comment": "A saved route's share link" }
+        ]
+      }
+    ]
+  }
+}

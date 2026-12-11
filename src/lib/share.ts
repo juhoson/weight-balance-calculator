@@ -36,3 +36,30 @@ export function standaloneHtml(title: string, body: HTMLElement): string {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
     + `<title>${esc}</title><style>${css}</style></head><body class="bg-white text-neutral-900">${body.outerHTML}</body></html>`;
 }
+
+/**
+ * Offers a link on the share sheet (Messages, WhatsApp, Mail…): the app's own, the browser's where it
+ * has one (phones). False when there is none (most computers): copy it instead. Cancelling isn't an error.
+ */
+export async function shareLink(title: string, text: string, url: string): Promise<boolean> {
+  const cancelled = (e: unknown) => /cancel|abort/i.test(e instanceof Error ? `${e.name} ${e.message}` : String(e));
+  if (isNative()) {
+    const { Share } = await import('@capacitor/share');
+    try {
+      await Share.share({ title, text, url, dialogTitle: title });
+    } catch (e) {
+      if (!cancelled(e)) throw e;
+    }
+    return true;
+  }
+  if (typeof navigator.share !== 'function') return false;
+  try {
+    await navigator.share({ title, text, url });
+  } catch (e) {
+    if (!cancelled(e)) throw e;
+  }
+  return true;
+}
+
+/** Whether shareLink has a share sheet to open here. */
+export const canShareLink = (): boolean => isNative() || typeof navigator.share === 'function';

@@ -6,19 +6,13 @@ import { routeChain } from '../../lib/routePoint';
 import { altitudesOf, altitudesText, fromAirports, type PlannedRoute, type RouteAltitudes } from '../../lib/route';
 import type { SharedRoute } from '../../types/route';
 import { track } from '../../lib/analytics';
+import { clearIncomingLink, incomingLink, onIncomingLink } from '../../lib/incomingLink';
+import { parseRouteLink, ROUTE_PARAM } from '../../lib/routeLink';
 
+/** A saved route shared by its owner: ?route=token, looked up on the server. */
 const PARAM = 'route';
-
-/** Removes ?route= from the address bar so a reload doesn't show the banner again. */
-function clearParam() {
-  try {
-    const url = new URL(window.location.href);
-    url.searchParams.delete(PARAM);
-    window.history.replaceState(null, '', url.toString());
-  } catch {
-    // ignore
-  }
-}
+/** Everything a route link may carry (see routeLink). */
+const LINK_PARAMS = [PARAM, ROUTE_PARAM, 'ft', 'ch', 'n'];
 
 interface Props {
   signedIn: boolean;
@@ -26,9 +20,20 @@ interface Props {
   onUse: (route: PlannedRoute, altitudes?: RouteAltitudes) => void;
 }
 
-/** Shown when the page was opened from a share link (?route=token): use the route, or save a copy. */
-const SharedRouteBanner: React.FC<Props> = ({ signedIn, onUse }) => {
-  const [token] = React.useState(() => new URLSearchParams(window.location.search).get(PARAM));
+/** The link the page or the app was opened with; a new one (tapped while the app is open) starts afresh. */
+const SharedRouteBanner: React.FC<Props> = props => {
+  const [search, setSearch] = React.useState(incomingLink);
+  React.useEffect(() => onIncomingLink(setSearch), []);
+  return <SharedRouteFrom key={search} search={search} {...props}/>;
+};
+
+/**
+ * Shown when opened from a route link (?r=ESOW-ESSB, the route in it) or a saved route's share link
+ * (?route=token): use the route, or save a copy.
+ */
+const SharedRouteFrom: React.FC<Props & { search: string }> = ({ search, signedIn, onUse }) => {
+  const [token] = React.useState(() => new URLSearchParams(search).get(PARAM));
+  const [linked] = React.useState(() => (token ? null : parseRouteLink(search)));
   const [shared, setShared] = React.useState<SharedRoute | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
@@ -36,13 +41,18 @@ const SharedRouteBanner: React.FC<Props> = ({ signedIn, onUse }) => {
   const [dismissed, setDismissed] = React.useState(false);
 
   React.useEffect(() => {
+    if (linked) {
+      setShared({ name: linked.name ?? '', airports: [linked.route.from, ...linked.route.via, linked.route.to], ...linked.altitudes, sharedBy: '' });
+      return;
+    }
     if (!token) return;
     fetchSharedRoute(token).then(setShared).catch((e: unknown) =>
       setError(e instanceof Error ? e.message : 'Could not open the shared route.'));
   }, [token]);
 
-  if (!token || dismissed) return null;
-  const close = () => { setDismissed(true); clearParam(); };
+  if ((!token && !linked) || dismissed) return null;
+  const close = () => { setDismissed(true); clearIncomingLink(LINK_PARAMS); };
+  const title = shared?.name || 'Shared route';
 
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4" role="status">
@@ -52,9 +62,9 @@ const SharedRouteBanner: React.FC<Props> = ({ signedIn, onUse }) => {
         {!error && !shared && <p className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin"/> Opening shared route…</p>}
         {shared && (
           <>
-            <p className="text-sm font-semibold">{shared.name}</p>
+            <p className="text-sm font-semibold">{title}</p>
             <p className="text-xs text-muted-foreground">
-              {routeChain(shared.airports)}{altitudesText(altitudesOf(shared)) && ` · ${altitudesText(altitudesOf(shared))}`} · shared by {shared.sharedBy}
+              {routeChain(shared.airports)}{altitudesText(altitudesOf(shared)) && ` · ${altitudesText(altitudesOf(shared))}`}{shared.sharedBy && ` · shared by ${shared.sharedBy}`}
             </p>
           </>
         )}
@@ -67,7 +77,7 @@ const SharedRouteBanner: React.FC<Props> = ({ signedIn, onUse }) => {
               onClick={async () => {
                 setSaving(true);
                 try {
-                  await createRoute(shared.name, shared.airports, altitudesOf(shared));
+                  await createRoute(shared.name || routeChain(shared.airports), shared.airports, altitudesOf(shared));
                   setSaved(true);
                 } catch (e: unknown) {
                   setError(e instanceof Error ? e.message : 'Could not save the route.');

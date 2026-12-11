@@ -86,6 +86,15 @@
 		file_server
 	}
 
+	# Route links open in the apps: iOS (universal links) and Android (app links) read these to know
+	# the apps may. JSON, whatever the name; checked now and then, so not cached for long.
+	handle /.well-known/* {
+		root * /srv
+		header Content-Type application/json
+		header Cache-Control "max-age=3600"
+		file_server
+	}
+
 	# The homepage, and the planner's files that stay at the root (privacy.html and delete-account.html,
 	# which the store listings link to; the icons).
 	handle {
