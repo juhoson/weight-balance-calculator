@@ -858,3 +858,24 @@ test('before the takeoff: the departure QNH, from the nearest METAR where the fi
   for (let i = 1; i < 8; i++) at(i, 30);
   await waitFor(() => expect(screen.queryByRole('status', { name: 'Set QNH' })).toBeNull());
 });
+
+test('at the holding point: the way onto the runway, to follow when cleared to line up', async () => {
+  localStorage.setItem('airportLayout.v1.ESOW', JSON.stringify({ at: Date.now(), v: 2, layout: { ...esowLayout, available: true } }));
+  let tick: PositionCallback = () => undefined;
+  let t = Date.now();
+  const at = (lat: number, lon: number, kt: number) => act(async () => tick({ timestamp: (t += 2000), coords: { latitude: lat, longitude: lon, altitude: 6, speed: kt * 0.5144, heading: 190, accuracy: 5 } } as GeolocationPosition));
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition: jest.fn((ok: PositionCallback) => { tick = ok; return 1; }), clearWatch: jest.fn() } });
+  await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  await at(59.5878, 16.6262, 0); // apron 4
+  fireEvent.click(await screen.findByRole('button', { name: 'Taxi' }));
+  fireEvent.change(await screen.findByLabelText('Taxi clearance'), { target: { value: 'A HP RWY 01' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Show the route' }));
+  await waitFor(() => expect(screen.getByTestId('taxi-banner')).toBeInTheDocument());
+  expect(screen.queryByTestId('taxi-line-up')).toBeNull();
+  // At the holding point at the end of A, stopped.
+  await at(59.577461, 16.627266, 0);
+  await waitFor(() => expect(screen.getByTestId('taxi-banner')).toHaveTextContent('HOLD SHORT · HP RWY 01'));
+  expect(screen.getByTestId('taxi-line-up')).toHaveTextContent('then onto RWY 01 when cleared to line up');
+  expect(screen.getByTestId('taxi-line-up')).not.toHaveTextContent('intersection');
+});

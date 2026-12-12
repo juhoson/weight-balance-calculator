@@ -1,5 +1,5 @@
 import { type AirportLayout, layoutRunway, sameRunwayEnd } from './airportLayout';
-import { apronChoices, arrivalApron, clearanceWords, demoClearance, demoParking, parseClearance, placeTaxiway, reaches, suggestClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
+import { apronChoices, arrivalApron, clearanceWords, demoClearance, demoParking, lineUp, parseClearance, placeTaxiway, reaches, suggestClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
 import esow from './__fixtures__/layout-ESOW.json';
 import essb from './__fixtures__/layout-ESSB.json';
 import kopingLayout from './__fixtures__/layout-ESVQ.json';
@@ -266,5 +266,27 @@ describe('suggesting a clearance, and placing what is tapped (ESOW)', () => {
     expect(placeTaxiway(L, apron4, parseClearance('C HP RWY 19', L), 'A')).toEqual(['A', 'C']);
     expect(placeTaxiway(L, apron4, parseClearance('A HP RWY 19', L), 'C')).toEqual(['A', 'C']);
     expect(clearanceWords(['A', 'C'], { kind: 'apron', ref: '4' })).toBe('A C APRON 4');
+  });
+});
+
+describe('lining up from the holding point', () => {
+  const apron4: LatLon = [59.5878, 16.6262];
+  it('at Västerås: from the holding point at the end of A, onto 01 at its threshold and north along it', () => {
+    const r = taxiRoute(ESOW, apron4, parseClearance('A HP RWY 01', ESOW));
+    const hold = r?.points[r.points.length - 1] as LatLon;
+    const up = lineUp(ESOW, hold, '01');
+    expect(up).not.toBeNull();
+    expect(up?.intersection).toBe(false);
+    // Onto the runway near the threshold (59.5785, 16.6293), then to its far end in the north.
+    expect(m(up?.entry as LatLon, [59.578483, 16.62925])).toBeLessThan(60);
+    const end = up?.points[up.points.length - 1] as LatLon;
+    expect(end[0]).toBeGreaterThan(59.6);
+  });
+  it('holding short of 19 at C: onto the runway part of the way along, then south', () => {
+    const r = taxiRoute(ESOW, apron4, parseClearance('A C HP RWY 19', ESOW));
+    const up = lineUp(ESOW, r?.points[r.points.length - 1] as LatLon, '19');
+    expect(up?.intersection).toBe(true);
+    const end = up?.points[up.points.length - 1] as LatLon;
+    expect(end[0]).toBeLessThan(59.58);
   });
 });

@@ -761,3 +761,65 @@ export function taxiwaysByDistance(layout: AirportLayout, from: LatLon): Array<{
   });
   return Array.from(near, ([name, m]) => ({ name, m })).sort((a, b) => a.m - b.m);
 }
+
+// ---- From the holding point onto the runway.
+
+export interface LineUp {
+  /** From the holding point along the taxiway onto the runway's centre line, then down it the way of the takeoff to its far end. */
+  points: LatLon[];
+  /** Where it gets onto the centre line. */
+  entry: LatLon;
+  /** Onto it part of the way along (an intersection), not at its threshold. */
+  intersection: boolean;
+}
+
+/** The way onto the runway from a holding point no further than this from it, m. */
+const LINE_UP_MAX_M = 400;
+
+/**
+ * Where to go when cleared to line up: from the holding point along the taxiway (or link) that leads on
+ * to the runway, to its centre line, then along it in the direction of the takeoff. Null when the
+ * runway isn't on the map, or nothing leads onto it from there.
+ */
+export function lineUp(layout: AirportLayout, from: LatLon, runway: string): LineUp | null {
+  const rwy = runwayEnd(layout, runway);
+  if (!rwy) return null;
+  const line = rwy.f.points as LatLon[];
+  const half = (rwy.f.widthM ?? 30) / 2;
+  const toLine = (p: LatLon) => nearestOn(p, line)?.m ?? Infinity;
+  const g = graphOf(layout);
+  const n = g.at.length;
+  // Shortest along the taxiways (not the runway itself) from the holding point to a point on the runway.
+  const cost = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1), done = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const d = dist(from, g.at[i]);
+    if (d <= STEP_M) cost[i] = d;
+  }
+  let reached = -1;
+  for (;;) {
+    let i = -1;
+    for (let k = 0; k < n; k++) if (!done[k] && cost[k] < Infinity && (i < 0 || cost[k] < cost[i])) i = k;
+    if (i < 0 || cost[i] > LINE_UP_MAX_M) break;
+    done[i] = 1;
+    if (toLine(g.at[i]) <= half + 5) { reached = i; break; }
+    for (const e of g.edges[i]) {
+      if (e.runway || done[e.to]) continue;
+      if (cost[i] + e.m < cost[e.to]) { cost[e.to] = cost[i] + e.m; prev[e.to] = i; }
+    }
+  }
+  const path: LatLon[] = [from];
+  if (reached >= 0) {
+    const nodes: number[] = [];
+    for (let i = reached; i >= 0; i = prev[i]) nodes.unshift(i);
+    path.push(...nodes.map(i => g.at[i]));
+  } else if (toLine(from) > LINE_UP_MAX_M / 2) {
+    return null;
+  }
+  const onto = nearestOn(path[path.length - 1], line);
+  if (!onto) return null;
+  // Down the runway the way of the takeoff: towards the end that isn't the threshold.
+  const far = dist(line[0], rwy.threshold) < dist(line[line.length - 1], rwy.threshold) ? line[line.length - 1] : line[0];
+  const along = alongRunway(rwy.f, onto.at, far);
+  const points = [...path, ...(along ? along.points : [onto.at, far])].filter((p, i, all) => i === 0 || dist(p, all[i - 1]) > 0.5);
+  return { points, entry: onto.at, intersection: dist(onto.at, rwy.threshold) > 150 };
+}

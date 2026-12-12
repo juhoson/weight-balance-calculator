@@ -21,7 +21,7 @@ import { fixesAiracText, fixesIn, fixesNear, fixesOutOfDate } from '../../lib/sw
 import { directRoute, type DtoPoint } from '../../lib/directTo';
 import DirectToSearch from './DirectToSearch';
 import TaxiClearance from './TaxiClearance';
-import { arrivalApron, demoClearance, demoParking, parseClearance, taxiProgress, taxiRoute, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
+import { arrivalApron, demoClearance, demoParking, lineUp, parseClearance, taxiProgress, taxiRoute, taxiSeen, type TaxiRoute } from '../../lib/taxiRoute';
 import { NAVAIDS, navaidPopup, navaidsAiracText, navaidsNear, navaidsOutOfDate, navaidSvg, navaidText } from '../../lib/swedenNavaids';
 import { labelsByZoom } from '../../lib/mapLabels';
 import { useEmergencyTrack, useVoiceWarnings } from '../../lib/settings';
@@ -181,6 +181,8 @@ const TERRAIN_AROUND_NM = 10;
 const OBSTACLE_RANGE_NM = 10;
 /** Slower than this, kt, on the ground: a taxi clearance can be shown; faster (taking off), it goes. */
 const TAXI_MAX_KT = 40;
+/** At the end of the taxi route: this near it, m. */
+const TAXI_THERE_M = 25;
 /** The demo taxies at this, kt. */
 const DEMO_TAXI_KT = 12;
 /** The demo rolls this far straight down the runway, NM (past lifting off), before turning to the route. */
@@ -1287,6 +1289,28 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // Taking off (or flying away): the taxi route has done its job.
   const tooFastForTaxi = !!fix && (fix.speedKt ?? 0) > TAXI_MAX_KT + 5;
   React.useEffect(() => { if (tooFastForTaxi) setTaxi(null); }, [tooFastForTaxi]);
+  // At the holding point: the way onto the runway and down it, to follow when cleared to line up.
+  const atHold = !!taxi && !!taxiAt && taxiAt.toGoM < TAXI_THERE_M && taxi.route.endName.startsWith('holding point');
+  const holdRunway = taxi ? /\bRWY (\d{2}[LRC]?)$/.exec(taxi.route.endName)?.[1] ?? null : null;
+  const lineUpRunway = holdRunway ?? clearedRunway ?? takeoff?.runway ?? null;
+  const lineUpRoute = React.useMemo(() => {
+    const layout = taxi ? layouts[taxi.code] : null;
+    if (!atHold || !taxi || !layout || !lineUpRunway) return null;
+    return lineUp(layout, taxi.route.points[taxi.route.points.length - 1], lineUpRunway);
+  }, [atHold, taxi, layouts, lineUpRunway]);
+  const lineUpLayer = React.useRef(L.layerGroup());
+  React.useEffect(() => {
+    const group = lineUpLayer.current;
+    group.clearLayers();
+    const map = mapRef.current;
+    if (!map || !lineUpRoute || !lineUpRunway) return;
+    group.addTo(map);
+    L.polyline(lineUpRoute.points, { color: '#ffffff', weight: 8, opacity: 0.8, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    L.polyline(lineUpRoute.points, { color: '#c026d3', weight: 4, dashArray: '10 8', interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(group);
+    L.circleMarker(lineUpRoute.entry, { radius: 6, color: '#ffffff', weight: 2, fillColor: '#c026d3', fillOpacity: 1, interactive: false })
+      .bindTooltip(upright(`LINE UP RWY ${lineUpRunway} · WHEN CLEARED`), { permanent: true, direction: 'left', offset: [-8, 0], className: 'route-map-label' })
+      .addTo(group);
+  }, [lineUpRoute, lineUpRunway, mapGen]);
 
   // Where everything is now.
   const leg = fix && navRoute.length > 1 ? activeLeg(navRoute, fix) : null;
@@ -1968,7 +1992,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         </div>
 
         {taxi && taxiAt && (() => {
-          const there = taxiAt.toGoM < 25;
+          const there = taxiAt.toGoM < TAXI_THERE_M;
           const hold = taxi.route.endName.startsWith('holding point');
           const now = there ? (hold ? `HOLD SHORT · ${taxi.route.endName.replace(/^holding point /, 'HP ').toUpperCase()}` : `AT ${taxi.route.endName.toUpperCase()}`)
             : taxiAt.next ? `${taxiAt.next.turn === 'straight' ? 'STRAIGHT ON' : taxiAt.next.turn.toUpperCase()} ONTO ${taxiAt.next.ref} · ${metres(taxiAt.next.inM)}`
@@ -1980,6 +2004,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               <span className="text-xs tabular-nums text-fuchsia-100">
                 TAXI {taxi.text.toUpperCase()} · {metres(taxiAt.toGoM)} to go{taxiAt.offM > 40 ? ' · off the route' : ''}
                 {taxi.route.crosses.length > 0 && ` · crosses RWY ${taxi.route.crosses.join(', ')}`}
+                {lineUpRoute && <span data-testid="taxi-line-up">{` · then onto RWY ${lineUpRunway}${lineUpRoute.intersection ? ' (intersection)' : ''} when cleared to line up (dashed on the map)`}</span>}
               </span>
               <button type="button" className="ml-auto rounded bg-fuchsia-900 px-2 py-0.5 text-xs font-semibold" onClick={() => setSheet('taxi')}>Change</button>
             </div>
