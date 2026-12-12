@@ -558,7 +558,7 @@ test('on the way in, the planned landing runway is asked about, and another can 
   at(59.38, 17.72, 1_060_000);
   const card = await screen.findByRole('status', { name: 'Landing runway' });
   expect(within(card).getByText('Landing RWY 19')).toBeInTheDocument();
-  expect(within(card).getByText(/left circuit, join 45° onto the downwind/)).toBeInTheDocument();
+  expect(within(card).getByText(/left circuit \(standard; none published, check the chart\), join 45° onto the downwind/)).toBeInTheDocument();
   expect(screen.getByText(/^Next ESSB join DW$/)).toBeInTheDocument();
   fireEvent.click(within(card).getByRole('button', { name: 'Change to 01' }));
   expect(within(screen.getByRole('status', { name: 'Landing runway' })).getByRole('button', { name: 'RWY 01 ✓' })).toHaveAttribute('aria-pressed', 'true');

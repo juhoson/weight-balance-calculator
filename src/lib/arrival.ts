@@ -38,6 +38,8 @@ export interface ArrivalPoint extends At {
 export interface ArrivalPlan {
   landing: LandingRunway;
   side: CircuitSide;
+  /** The side is the field's own (openAIP); false: the standard left, none being known. */
+  sidePublished?: boolean;
   /** circuit: the standard join (no control zone); final: as cleared, planned as a straight final. */
   kind: 'circuit' | 'final';
   /** From the join to the threshold, which is the last. */
@@ -105,6 +107,10 @@ export function thresholdOf(arr: AirportInfo, end: RunwayEnd, layout?: AirportLa
   return ahead(arr, end.headingDeg + 180, halfNm);
 }
 
+/** The circuit's side for a runway end as openAIP gives it, or null when it doesn't say. */
+export const publishedCircuitSide = (circuits: Array<{ runway: string; direction: CircuitSide | null }> | null | undefined, runway: string): CircuitSide | null =>
+  circuits?.find(c => c.runway === runway)?.direction ?? null;
+
 /** The circuit's side for a runway end, as openAIP gives it; left (the standard) when it doesn't say. */
 export function circuitSide(circuits: Array<{ runway: string; direction: CircuitSide | null }> | null | undefined, runway: string): CircuitSide {
   return circuits?.find(c => c.runway === runway)?.direction ?? 'LEFT';
@@ -118,15 +124,16 @@ export function isControlledField(arr: AirportInfo, airspaces: AirspaceView[] | 
 
 /** The way in to the threshold of `landing`. */
 export function arrivalPlan(arr: AirportInfo, landing: LandingRunway, opts: {
-  side?: CircuitSide; controlled?: boolean; layout?: AirportLayout | null;
+  side?: CircuitSide | null; controlled?: boolean; layout?: AirportLayout | null;
 } = {}): ArrivalPlan {
   const side = opts.side ?? 'LEFT';
+  const sidePublished = opts.side != null;
   const thr = thresholdOf(arr, landing, opts.layout);
   const h = landing.headingDeg, back = h + 180, out = h + (side === 'LEFT' ? -90 : 90);
   const rwy = landing.runway;
   if (opts.controlled) {
     return {
-      landing, side, kind: 'final',
+      landing, side, sidePublished, kind: 'final',
       points: [{ ...ahead(thr, back, CONTROLLED_FINAL_NM), label: `Final ${rwy} (as cleared)` }, { ...thr, label: `RWY ${rwy}` }],
     };
   }
@@ -137,7 +144,7 @@ export function arrivalPlan(arr: AirportInfo, landing: LandingRunway, opts: {
   const finalStart = ahead(thr, back, FINAL_NM);
   const base = ahead(finalStart, out, CIRCUIT_WIDTH_NM);
   return {
-    landing, side, kind: 'circuit',
+    landing, side, sidePublished, kind: 'circuit',
     points: [
       { ...join, label: `Join ${side === 'LEFT' ? 'left' : 'right'} downwind ${rwy}` },
       { ...midDownwind, label: `Downwind ${rwy}` },

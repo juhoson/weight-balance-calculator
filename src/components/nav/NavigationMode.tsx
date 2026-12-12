@@ -2249,7 +2249,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <div className={`order-2 px-3 py-2 text-sm ${landingConfirmed ? 'bg-slate-900' : 'bg-amber-900/70'}`} role="status" aria-label="Landing runway">
               <p>
                 <strong>Landing RWY {arrival.landing.runway}</strong>
-                {arrival.kind === 'circuit' ? ` · ${arrival.side === 'LEFT' ? 'left' : 'right'} circuit, join 45° onto the downwind` : ' · final as cleared'}
+                {arrival.kind === 'circuit'
+                  ? ` · ${arrival.side === 'LEFT' ? 'left' : 'right'} circuit${arrival.sidePublished === false ? ' (standard; none published, check the chart)' : ''}, join 45° onto the downwind`
+                  : ' · final as cleared'}
                 {!landingConfirmed && <span className="block text-xs text-amber-100">
                   {arrival.landing.by === 'wind' ? `Planned into the wind${wind ? ` (${m?.station ?? 'METAR'} ${wind})` : ''}` : arrival.landing.by === 'course' ? 'Planned in line with the way in (no wind reported)' : 'Your choice'}.
                   {' '}Still the one? Check the ATIS or the wind sock.

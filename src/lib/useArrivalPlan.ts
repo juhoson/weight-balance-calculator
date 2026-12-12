@@ -2,7 +2,7 @@ import React from 'react';
 import { fetchAerodrome } from '../api/backend';
 import type { AerodromeInfo, AirspaceView, RouteWeather } from '../types/route';
 import { type AirportLayout, loadAirportLayout } from './airportLayout';
-import { type ArrivalPlan, arrivalPlan, circuitSide, isControlledField, landingOptions, landingRunway, type RunwayEnd } from './arrival';
+import { type ArrivalPlan, arrivalPlan, isControlledField, landingOptions, landingRunway, publishedCircuitSide, type RunwayEnd } from './arrival';
 
 const AERODROME_KEY = (code: string) => `aerodrome.v1.${code}`;
 
@@ -42,7 +42,7 @@ export function useArrivalPlan(trip: RouteWeather | null, airspaces: AirspaceVie
     if (!landing) return { plan: null, options: [] };
     return {
       plan: arrivalPlan(arr, landing, {
-        side: circuitSide(aerodrome?.code === arr.code ? aerodrome.circuits : null, landing.runway),
+        side: publishedCircuitSide(aerodrome?.code === arr.code ? aerodrome.circuits : null, landing.runway),
         controlled, layout: layout?.code === arr.code ? layout.layout : null,
       }),
       options: landingOptions(arr),
