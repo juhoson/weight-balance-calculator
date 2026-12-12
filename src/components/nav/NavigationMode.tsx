@@ -54,7 +54,7 @@ import { type AirportLayout, keepLoadingLayouts } from '../../lib/airportLayout'
 import { addLayoutPanes, drawAirportLayouts } from './airportLayer';
 import { loadAerodrome, useArrivalPlan } from '../../lib/useArrivalPlan';
 import { type FiledPlan, loadFiledPlan, storeFiledPlan } from '../../lib/icaoFlightPlan';
-import { type Clip, clockClip, digitClips, hush, inMinutesClip, say, unlockVoice } from '../../lib/voice';
+import { type Clip, clockClip, digitClips, hush, inMinutesClip, say, toSay, unlockVoice } from '../../lib/voice';
 import { callDue, daylightWarning, isAfterSunset, floorAhead, type FuelPlan, FUEL_WARN_MIN, fuelState, PUMP_OFF_AFTER_MS, QNH_NM, tankSwitchDue } from '../../lib/flightWarnings';
 import { type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
 import { type ArrivalPoint, circuitNext, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
@@ -181,6 +181,8 @@ const TERRAIN_AROUND_NM = 10;
 const OBSTACLE_RANGE_NM = 10;
 /** Slower than this, kt, on the ground: a taxi clearance can be shown; faster (taking off), it goes. */
 const TAXI_MAX_KT = 40;
+/** On the ground below this ground speed, kt (with the block log not airborne): warnings not spoken. */
+const GROUND_MAX_KT = 50;
 /** The heading on the horizon from a field's METAR wind this near it and this low; else the forecast's. */
 const VIEW_METAR_NM = 6, VIEW_METAR_AGL_FT = 2000;
 /** A touch and go this soon after a landing counted is the same one, ms. */
@@ -1188,12 +1190,16 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         .addTo(layer);
     });
   }, [groupOthers]);
+  // On the ground (parked, taxiing, rolling out): no warnings spoken, and no obstacle "ahead" (the mast
+  // by the apron is no threat to a taxiing aircraft). Ground speed too, so a flight whose takeoff
+  // wasn't seen (navigation started in the air) is never taken for one on the ground.
+  const quietOnGround = blockLog.phase !== 'airborne' && (fix?.speedKt ?? 0) < GROUND_MAX_KT;
   // Whatever the layer shows: the one ahead is always called out.
   const ahead = React.useMemo(
-    () => (fix && obstaclesHere
+    () => (fix && obstaclesHere && !quietOnGround
       ? obstacleAhead(obstaclesHere.obstacles, fix, fix.trackDeg, fix.altFt, Math.max(OBSTACLE_AHEAD_NM, ((fix.speedKt ?? 0) * 1.5) / 60))
       : null),
-    [fix, obstaclesHere]);
+    [fix, obstaclesHere, quietOnGround]);
   const aipStale = (showFix && fixes.length > 0 && fixesOutOfDate()) ? fixesAiracText()
     : (showNavaid && navaids.length > 0 && navaidsOutOfDate()) ? navaidsAiracText() : null;
   React.useEffect(() => {
@@ -1803,13 +1809,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const spokenKeys = spoken.map(x => x.key).join('|');
   const said = React.useRef<Set<string>>(new Set());
   React.useEffect(() => {
-    const now = new Set(spoken.map(x => x.key));
-    const fresh = spoken.filter(x => !said.current.has(x.key));
-    if (voiceOn && started) fresh.forEach(x => say(x.message));
+    // On the ground only the ground's own reminders (close the flight plan); the rest stay on the screen.
+    const next = toSay(spoken, said.current, quietOnGround);
+    if (voiceOn && started) next.say.forEach(x => say(x.message));
     // Felt as well as heard (and felt with the voice off): once for each new warning or reminder.
-    if (started && fresh.length > 0) vibrateWarning();
-    said.current = now;
-  }, [spokenKeys, voiceOn, started]);
+    if (started && next.say.length > 0) vibrateWarning();
+    said.current = next.said;
+  }, [spokenKeys, voiceOn, started, quietOnGround]);
   React.useEffect(() => { if (!voiceOn) hush(); }, [voiceOn]);
   React.useEffect(() => () => hush(), []);
 

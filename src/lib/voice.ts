@@ -96,3 +96,17 @@ export const inMinutesClip = (minutes: number): Clip => (minutes <= 1.5 ? 'in-1-
 
 /** A number said digit by digit, as on the radio: 1012 → "one zero one two". */
 export const digitClips = (n: number): Clip[] => String(Math.round(Math.abs(n))).split('').map(d => DIGITS[Number(d)]);
+
+/** Spoken on the ground all the same: reminders that belong there. */
+export const GROUND_SPOKEN = new Set(['close-flight-plan']);
+
+/**
+ * Which of the warnings showing now are to be said: the new ones (not said while they stayed). On the
+ * ground only GROUND_SPOKEN; the others stay unsaid, so one still there after the takeoff is said then.
+ */
+export function toSay<W extends { key: string }>(showing: W[], said: ReadonlySet<string>, onGround: boolean): { say: W[]; said: Set<string> } {
+  const fresh = showing.filter(x => !said.has(x.key));
+  const heard = onGround ? fresh.filter(x => GROUND_SPOKEN.has(x.key)) : fresh;
+  const keys = showing.map(x => x.key).filter(k => !onGround || GROUND_SPOKEN.has(k));
+  return { say: heard, said: new Set(keys) };
+}
