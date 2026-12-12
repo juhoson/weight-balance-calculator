@@ -1,6 +1,6 @@
 import {
   clearForecastCache, cloudBaseM, type Forecast, forecastAlongRoute, forecastAt, forecastUrl, freezingLevelM, fromOf, HOURS,
-  LEVELS_HPA, parseForecasts, type Sample, segmentsOf, speedOf, windAtAltitude,
+  LEVELS_HPA, parseForecasts, type Sample, segmentsOf, snowNow, speedOf, windAtAltitude,
 } from './openMeteo';
 
 const NOW = new Date('2026-11-23T10:25:00Z');
@@ -162,4 +162,12 @@ it('asks once for the same point asked twice at the same time', async () => {
   expect(a).not.toBeNull();
   expect(b).toEqual(a);
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test('snow on the ground from the forecast, at the nearest hour', () => {
+  const [f] = parseForecasts({ elevation: 2, hourly: { time: [1797076800, 1797080400], snow_depth: [0.07, 0.05] } });
+  expect(snowNow(f, 1797076800 * 1000 + 600_000)).toBeCloseTo(0.07);
+  expect(snowNow(f, 1797080400 * 1000)).toBeCloseTo(0.05);
+  expect(snowNow(f, 1797080400 * 1000 + 5 * 3600_000)).toBeNull();
+  expect(forecastUrl([{ lat: 59.58, lon: 16.63 }], 3)).toContain('snow_depth');
 });

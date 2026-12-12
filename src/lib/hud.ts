@@ -82,3 +82,33 @@ export function predictFix<F extends { lat: number; lon: number; altFt: number |
     trackDeg: (((f.trackDeg + turned) % 360) + 360) % 360,
   };
 }
+
+/** Below this ground speed (and air speed) there's no telling the heading: on the ground, or hovering into a gale. */
+const DRIFT_MIN_KT = 35;
+/** More drift than this is more likely a wrong wind than a real crab. */
+const DRIFT_MAX_DEG = 30;
+
+/**
+ * Where the nose points, from the GPS track and ground speed and the wind: the air's velocity is the
+ * ground's less the wind's (`u` east, `v` north, kt, the way it blows). In a crosswind the nose is
+ * turned into it (a crab), so the runway out of the windscreen is off to the side while the track
+ * runs along it. Null when it can't be told well (slow, no wind, a drift beyond DRIFT_MAX_DEG).
+ */
+export function headingFromWind(trackDeg: number | null, gsKt: number | null, wind: { u: number; v: number } | null):
+  { headingDeg: number; driftDeg: number } | null {
+  if (trackDeg == null || gsKt == null || !wind || gsKt < DRIFT_MIN_KT) return null;
+  const t = (trackDeg * Math.PI) / 180;
+  const ax = gsKt * Math.sin(t) - wind.u, ay = gsKt * Math.cos(t) - wind.v;
+  if (Math.hypot(ax, ay) < DRIFT_MIN_KT) return null;
+  const headingDeg = (((Math.atan2(ax, ay) * 180) / Math.PI) + 360) % 360;
+  /** Track less heading: positive, pushed right of where the nose points (the wind from the left). */
+  const driftDeg = ((((trackDeg - headingDeg) % 360) + 540) % 360) - 180;
+  return Math.abs(driftDeg) > DRIFT_MAX_DEG ? null : { headingDeg, driftDeg };
+}
+
+/** A wind from a METAR (true direction, kt) as `u` east and `v` north, the way it blows; null calm, variable or missing. */
+export function metarWind(m: { windDirTrue: number | null; windKt: number | null; windVariable?: boolean } | null | undefined): { u: number; v: number } | null {
+  if (!m || m.windDirTrue == null || m.windKt == null || m.windVariable) return null;
+  const r = (m.windDirTrue * Math.PI) / 180;
+  return { u: -m.windKt * Math.sin(r), v: -m.windKt * Math.cos(r) };
+}

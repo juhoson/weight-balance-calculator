@@ -67,6 +67,24 @@ export const COVER_COLOUR: Partial<Record<Cover, string>> = {
   [Cover.RUNWAY]: '#55555b',
 };
 
+/**
+ * With snow on the ground (see snowNow): white fields, the forest dark under its snow, grey towns.
+ * Lakes keep their blue (frozen or not, water stays water for a forced landing); runways their grey.
+ */
+export const WINTER_COVER_COLOUR: Partial<Record<Cover, string>> = {
+  [Cover.FIELD]: '#e9eef3',
+  [Cover.ROAD]: '#e9eef3',
+  [Cover.FOREST]: '#3d4a42',
+  [Cover.LAKE]: '#6f96bd',
+  [Cover.SEA]: '#4f84b8',
+  [Cover.BUILT]: '#b9b8b4',
+  [Cover.WETLAND]: '#d3dad6',
+  [Cover.RUNWAY]: '#55555b',
+};
+
+/** Winter from this much snow on the ground, m. */
+export const WINTER_SNOW_M = 0.02;
+
 /** Each square's cover, once looked up: kept for as long as the same tiles are (a new lookup, a new cache). */
 const coverCache = new WeakMap<CoverAt, Map<string, Cover | null>>();
 const CACHE_MAX = 200_000;

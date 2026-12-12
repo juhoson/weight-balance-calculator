@@ -46,6 +46,8 @@ export interface Forecast {
   surface: Sample[];
   /** Per pressure level (LEVELS_HPA order), per hour. */
   levels: Sample[][];
+  /** Snow on the ground, m, per hour (absent from older cached forecasts). */
+  snowDepthM?: Array<number | null>;
 }
 
 // --- Great-circle helpers (spherical earth, good enough for planning) ---
@@ -168,7 +170,7 @@ export function clearForecastCache(): void {
 }
 
 export function forecastUrl(points: Array<{ lat: number; lon: number }>, hours: number): string {
-  const vars = ['wind_speed_10m', 'wind_direction_10m'];
+  const vars = ['wind_speed_10m', 'wind_direction_10m', 'snow_depth'];
   for (const level of LEVELS_HPA) {
     for (const v of ['wind_speed', 'wind_direction', 'temperature', 'geopotential_height', 'cloud_cover']) {
       vars.push(`${v}_${level}hPa`);
@@ -197,7 +199,7 @@ function parseOne(n: Json): Forecast {
     speedKt: value(`wind_speed_${level}hPa`, i), tempC: value(`temperature_${level}hPa`, i),
     cloudCover: value(`cloud_cover_${level}hPa`, i),
   })));
-  return { elevationM, times, surface, levels };
+  return { elevationM, times, surface, levels, snowDepthM: times.map((_, i) => value('snow_depth', i)) };
 }
 
 /** One point answers with an object, several with an array in the order asked. */
@@ -376,6 +378,15 @@ export async function forecastAt(at: { lat: number; lon: number }, now = Date.no
   } catch {
     return null;
   }
+}
+
+/** Snow on the ground now (the nearest hour), m; null when the forecast doesn't say. */
+export function snowNow(f: Forecast, now = Date.now()): number | null {
+  if (!f.snowDepthM) return null;
+  const s = now / 1000;
+  let hour = -1, best = Infinity;
+  f.times.forEach((t, i) => { const d = Math.abs(t - s); if (d < best) { best = d; hour = i; } });
+  return hour < 0 || best > 3 * 3600 ? null : f.snowDepthM[hour] ?? null;
 }
 
 /** The wind now at an altitude from a forecast (the nearest hour); null outside its hours. */

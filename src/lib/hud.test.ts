@@ -1,4 +1,4 @@
-import { bankFor, nextTurn, pathAngle, predictFix } from './hud';
+import { bankFor, headingFromWind, metarWind, nextTurn, pathAngle, predictFix } from './hud';
 
 it('a standard-rate turn at 100 kt is about 15° of bank', () => {
   expect(bankFor(3, 100)).toBeCloseTo(15.1, 0);
@@ -47,5 +47,23 @@ describe('predictFix', () => {
     expect((taxiing.lat - f.lat) * 60 * 1852).toBeCloseTo(10 * 1852 / 3600, 1);
     expect(predictFix({ ...f, trackDeg: null }, 3, 1)).toMatchObject({ lat: f.lat, lon: f.lon });
     expect(predictFix(f, 0, 0)).toEqual(f);
+  });
+});
+
+describe('the heading from the track and the wind', () => {
+  // ESSX RWY 05 final, 12 Dec 2026: track 050°, 66 kt over the ground, ESOW METAR 330°/12 kt.
+  const metar = metarWind({ windDirTrue: 330, windKt: 12 });
+  it('crabbed into a wind from the left: the nose left of the track, the track drifting right of it', () => {
+    const h = headingFromWind(50, 66, metar);
+    expect(h).not.toBeNull();
+    expect(h?.driftDeg).toBeGreaterThan(8);
+    expect(h?.driftDeg).toBeLessThan(12);
+    expect(h?.headingDeg).toBeCloseTo(50 - (h?.driftDeg ?? 0), 5);
+  });
+  it('a headwind turns nothing; slow, calm or variable says nothing', () => {
+    expect(headingFromWind(330, 80, metar)?.driftDeg).toBeCloseTo(0, 5);
+    expect(headingFromWind(50, 20, metar)).toBeNull();
+    expect(metarWind({ windDirTrue: null, windKt: 0 })).toBeNull();
+    expect(metarWind({ windDirTrue: 330, windKt: 12, windVariable: true })).toBeNull();
   });
 });

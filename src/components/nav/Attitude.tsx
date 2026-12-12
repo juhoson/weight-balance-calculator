@@ -2,7 +2,7 @@ import React from 'react';
 import Hud, { HUD_SIZE, PITCH_MAX_PX, PITCH_PX_PER_DEG } from './Hud';
 import type { Deg, RunwayPicture } from '../../lib/horizonRunway';
 import type { FlightDirector } from '../../lib/flightDirector';
-import { COVER_COLOUR, type GroundPatch, type LineSeen, type ObstacleSeen, type TrafficSeen, type WaypointSeen } from '../../lib/horizonScene';
+import { COVER_COLOUR, type GroundPatch, WINTER_COVER_COLOUR, type LineSeen, type ObstacleSeen, type TrafficSeen, type WaypointSeen } from '../../lib/horizonScene';
 import type { GroundLineKind } from '../../lib/landcover';
 import { bankFor, pathAngle, predictFix, PREDICT_MAX_S } from '../../lib/hud';
 
@@ -34,6 +34,15 @@ interface AttitudeProps {
   live?: boolean;
   /** Darker: at night (the night colours, for the eyes), or a little with the app's dark colours, so it doesn't glare. */
   dim?: HorizonDim;
+  /** Snow on the ground: the winter colours. */
+  winter?: boolean;
+  /**
+   * The crab in a crosswind: the track less the heading the view looks along, degrees (positive: drifting
+   * right of the nose). The flight path marker is drawn that far to the side, where the aircraft is going.
+   */
+  driftDeg?: number | null;
+  /** Where the wind for the heading came from, for the words under the marker ("ESSX METAR", "forecast"). */
+  windFrom?: string | null;
 }
 
 export type HorizonDim = 'night' | 'dark' | null;
@@ -50,6 +59,10 @@ const LINE_LOOK: Record<GroundLineKind, { colour: string; m: number; minPx: numb
   rail: { colour: '#3a3532', m: 8, minPx: 0.9 },
   river: { colour: '#4a8fd6', m: 30, minPx: 1.1 },
 };
+/** In the snow: the ploughed roads dark against the white. */
+const WINTER_LINE_COLOUR: Record<GroundLineKind, string> = { highway: '#5b6068', road: '#7c8188', rail: '#3a3532', river: '#4a7fb8' };
+/** The ground beyond what the map's cover reaches: brown, or snowy grey in winter. */
+const GROUND_FILL = { summer: '#8a5a2b, #4a2c12', winter: '#d5dce3, #8d97a3' };
 /** The order they're drawn in: rivers under the railways under the roads. */
 const LINE_ORDER: GroundLineKind[] = ['river', 'rail', 'road', 'highway'];
 
@@ -57,7 +70,7 @@ const LINE_ORDER: GroundLineKind[] = ['river', 'rail', 'road', 'highway'];
  * The lines as few paths: one for each kind, width and faintness (rounded), so a town's hundreds
  * of streets are a handful of elements to draw.
  */
-function linePaths(lines: LineSeen[], k: number) {
+function linePaths(lines: LineSeen[], k: number, winter = false) {
   const groups = new Map<string, { kind: GroundLineKind; px: number; opacity: number; d: string[] }>();
   lines.forEach(l => {
     const look = LINE_LOOK[l.kind];
@@ -72,17 +85,22 @@ function linePaths(lines: LineSeen[], k: number) {
   return Array.from(groups.entries())
     .sort(([, a], [, b]) => LINE_ORDER.indexOf(a.kind) - LINE_ORDER.indexOf(b.kind) || a.px - b.px)
     .map(([key, g]) => ({
-      key, d: g.d.join(''), px: g.px, opacity: g.opacity, colour: LINE_LOOK[g.kind].colour,
+      key, d: g.d.join(''), px: g.px, opacity: g.opacity, colour: winter ? WINTER_LINE_COLOUR[g.kind] : LINE_LOOK[g.kind].colour,
       dash: g.kind === 'rail' && g.px >= 2 ? `${(g.px * 3).toFixed(1)} ${(g.px * 1.5).toFixed(1)}` : undefined,
     }));
 }
+
+/** The flight path marker is drawn from this much drift (less: it would sit on the aircraft symbol). */
+const DRIFT_SHOWN_DEG = 2;
 
 const pointsOf = (list: Deg[], k: number) => list.map(([x, y]) => `${(x * k).toFixed(1)},${(-y * k).toFixed(1)}`).join(' ');
 
 /** Ground, obstacles, traffic and the waypoint on the horizon's transform: they tilt and move with it. */
 const Scene: React.FC<{
   k: number; scale: number; ground: GroundPatch[]; obstacles: ObstacleSeen[]; traffic: TrafficSeen[]; waypoint: WaypointSeen | null; layer: 'ground' | 'above';
-}> = ({ k, scale, ground, obstacles, traffic, waypoint, layer }) => {
+  winter?: boolean;
+}> = ({ k, scale, ground, obstacles, traffic, waypoint, layer, winter = false }) => {
+  const colours = winter ? WINTER_COVER_COLOUR : COVER_COLOUR;
   const xy = ([x, y]: Deg) => [x * k, -y * k];
   // Smaller symbols in the inset, and no words: they would cover each other and the HUD.
   const z = Math.max(0.6, Math.min(1, scale)), words = scale >= 0.7;
@@ -91,8 +109,8 @@ const Scene: React.FC<{
       // Softened: the map's land use is in cells, and the picture is for orientation only.
       <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible', filter: `blur(${(0.22 * k).toFixed(1)}px)` }}>
         {ground.map((g, i) => (
-          <polygon key={i} points={pointsOf(g.points, k)} fill={COVER_COLOUR[g.cover]} opacity={g.opacity}
-            stroke={COVER_COLOUR[g.cover]} strokeWidth={0.6} strokeLinejoin="round"/>
+          <polygon key={i} points={pointsOf(g.points, k)} fill={colours[g.cover]} opacity={g.opacity}
+            stroke={colours[g.cover]} strokeWidth={0.6} strokeLinejoin="round"/>
         ))}
       </svg>
     );
@@ -193,6 +211,7 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
 const Attitude: React.FC<AttitudeProps> = ({
   speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null,
   ground = [], lines = [], obstacles = [], traffic = [], waypoint = null, taxi = [], live = false, dim = null,
+  winter = false, driftDeg = null, windFrom = null,
 }) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
@@ -205,13 +224,13 @@ const Attitude: React.FC<AttitudeProps> = ({
         <div className="h-full w-full" data-testid="attitude-horizon"
           style={{
             transform: tilt, transition,
-            background: 'linear-gradient(to bottom, #1d4ed8 0%, #3b82f6 49.8%, #f8fafc 49.8%, #f8fafc 50.1%, #8a5a2b 50.1%, #4a2c12 100%)',
+            background: `linear-gradient(to bottom, #1d4ed8 0%, #3b82f6 49.8%, #f8fafc 49.8%, #f8fafc 50.1%, ${(winter ? GROUND_FILL.winter : GROUND_FILL.summer).replace(', ', ' 50.1%, ')} 100%)`,
           }}/>
       </div>
       {ground.length > 0 && (
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-ground"
           style={{ transform: tilt, transition }}>
-          <Scene k={k} scale={scale} ground={ground} obstacles={[]} traffic={[]} waypoint={null} layer="ground"/>
+          <Scene k={k} scale={scale} ground={ground} obstacles={[]} traffic={[]} waypoint={null} layer="ground" winter={winter}/>
         </div>
       )}
       {lines.length > 0 && (
@@ -219,7 +238,7 @@ const Attitude: React.FC<AttitudeProps> = ({
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-lines"
           style={{ transform: tilt, transition }}>
           <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
-            {linePaths(lines, k).map(p => (
+            {linePaths(lines, k, winter).map(p => (
               <path key={p.key} d={p.d} fill="none" stroke={p.colour} strokeWidth={p.px} opacity={p.opacity}
                 strokeLinecap="round" strokeLinejoin="round" strokeDasharray={p.dash}/>
             ))}
@@ -286,6 +305,27 @@ const Attitude: React.FC<AttitudeProps> = ({
         </div>
       )}
       <Hud speedKt={speedKt} altFt={altFt} vsFpm={vsFpm} trackDeg={trackDeg} bankDeg={bankDeg} turnDps={turnDps} pathDeg={pathDeg} centred scale={scale}/>
+      {driftDeg != null && Math.abs(driftDeg) >= DRIFT_SHOWN_DEG && (
+        // The flight path marker: where the aircraft is going, the drift off to the side of the nose (the
+        // view looks along the heading), at the flight path's height (the middle: the horizon moves by it).
+        <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-[901] h-0 w-0" data-testid="flight-path-marker"
+          style={{ transform: `rotate(${-bankDeg}deg) translateX(${(driftDeg * k).toFixed(1)}px) rotate(${bankDeg}deg)`, transition }}>
+          <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
+            <g stroke="#0f172a" strokeWidth={4} strokeLinecap="round" fill="none">
+              <circle r={7 * scale}/><path d={`M ${-7 * scale} 0 H ${-17 * scale} M ${7 * scale} 0 H ${17 * scale} M 0 ${-7 * scale} V ${-13 * scale}`}/>
+            </g>
+            <g stroke="#4ade80" strokeWidth={2} strokeLinecap="round" fill="none">
+              <circle r={7 * scale}/><path d={`M ${-7 * scale} 0 H ${-17 * scale} M ${7 * scale} 0 H ${17 * scale} M 0 ${-7 * scale} V ${-13 * scale}`}/>
+            </g>
+          </svg>
+        </div>
+      )}
+      {driftDeg != null && Math.abs(driftDeg) >= DRIFT_SHOWN_DEG && (
+        <span className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 rounded bg-slate-950/55 px-1.5 text-[10px] font-semibold tabular-nums text-green-300"
+          data-testid="drift-label">
+          Nose {Math.round(Math.abs(driftDeg))}° {driftDeg > 0 ? 'left' : 'right'} of track{windFrom ? ` · wind ${windFrom}` : ''}
+        </span>
+      )}
       {fd && (
         // The command bars: banked to the bank to fly and moved to the climb to fly, both against the
         // aircraft symbol in the middle - fly it into the V.
@@ -321,6 +361,9 @@ export interface HorizonPicture {
   traffic: TrafficSeen[];
   waypoint: WaypointSeen | null;
   taxi?: Array<Array<[number, number]>>;
+  /** The view looks along the heading this far left of the track (see Attitude's driftDeg). */
+  driftDeg?: number | null;
+  windFrom?: string | null;
 }
 
 export interface LiveFix {
@@ -346,7 +389,8 @@ const wrap180 = (d: number) => ((((d % 360) + 540) % 360) - 180);
  */
 export const LiveAttitude: React.FC<{
   fix: LiveFix; turnDps: number; scale: number; timeScale?: number; picture: (f: LiveFix) => HorizonPicture; dim?: HorizonDim;
-}> = ({ fix, turnDps, scale, timeScale = 1, picture, dim = null }) => {
+  winter?: boolean;
+}> = ({ fix, turnDps, scale, timeScale = 1, picture, dim = null, winter = false }) => {
   const latest = React.useRef({ turnDps, picture, timeScale });
   latest.current = { turnDps, picture, timeScale };
   type Correction = { lat: number; lon: number; alt: number; trk: number };
@@ -420,7 +464,8 @@ export const LiveAttitude: React.FC<{
     <Attitude speedKt={fix.speedKt} altFt={f.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={f.trackDeg}
       bankDeg={now.bank} turnDps={turnDps} pathDeg={now.path} scale={scale} live={frame != null}
       runway={now.pic.runway} fd={now.pic.fd} ground={now.pic.ground} lines={now.pic.lines} obstacles={now.pic.obstacles}
-      traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi} dim={dim}/>
+      traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi} dim={dim} winter={winter}
+      driftDeg={now.pic.driftDeg ?? null} windFrom={now.pic.windFrom ?? null}/>
   );
 };
 

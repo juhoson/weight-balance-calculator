@@ -111,3 +111,24 @@ it('darker at night, a little with dark colours, as it was by day; the warnings 
   const all = Array.from(screen.getByTestId('attitude').children);
   expect(all.indexOf(screen.getByTestId('horizon-scene'))).toBeGreaterThan(all.indexOf(screen.getByTestId('horizon-dim')));
 });
+
+it('in a crosswind the view looks along the nose, and the flight path marker shows the track off to the side', () => {
+  // ESSX RWY 05 final: crabbed 10° left into a wind from the left (scale 1: 6 px a degree).
+  const { rerender } = render(<Attitude speedKt={66} altFt={300} vsFpm={-500} trackDeg={50} bankDeg={0} turnDps={0} pathDeg={-4} scale={1}
+    driftDeg={10} windFrom="ESSX METAR"/>);
+  expect(screen.getByTestId('flight-path-marker').style.transform).toBe('rotate(0deg) translateX(60.0px) rotate(0deg)');
+  expect(screen.getByTestId('drift-label')).toHaveTextContent('Nose 10° left of track · wind ESSX METAR');
+  // Next to no drift: no marker (it would sit on the aircraft symbol).
+  rerender(<Attitude speedKt={66} altFt={300} vsFpm={-500} trackDeg={50} bankDeg={0} turnDps={0} pathDeg={-4} scale={1} driftDeg={1}/>);
+  expect(screen.queryByTestId('flight-path-marker')).toBeNull();
+});
+
+it('with snow on the ground, the winter colours', () => {
+  const field = { points: [[-10, -1], [10, -1], [10, -5], [-10, -5]] as Array<[number, number]>, cover: 3, opacity: 1 };
+  const { container, rerender } = render(<Attitude speedKt={90} altFt={1500} vsFpm={0} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={0} scale={1}
+    ground={[field as never]}/>);
+  const fill = () => container.querySelector('[data-testid="horizon-ground"] polygon')?.getAttribute('fill');
+  const summer = fill();
+  rerender(<Attitude speedKt={90} altFt={1500} vsFpm={0} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={0} scale={1} ground={[field as never]} winter/>);
+  expect(fill()).not.toBe(summer);
+});

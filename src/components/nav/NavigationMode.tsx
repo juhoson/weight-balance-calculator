@@ -49,7 +49,7 @@ import { useGroundNear } from '../../lib/useGroundNear';
 import { countUse } from '../../lib/usage';
 import { courseDeg } from '../../lib/openMeteo';
 import { nextBearing, TRACK_UP_AT, trackUpFrame } from '../../lib/trackUp';
-import { bankFor, nextTurn, pathAngle, type TurnState } from '../../lib/hud';
+import { bankFor, headingFromWind, metarWind, nextTurn, pathAngle, type TurnState } from '../../lib/hud';
 import { type AirportLayout, keepLoadingLayouts } from '../../lib/airportLayout';
 import { addLayoutPanes, drawAirportLayouts } from './airportLayer';
 import { loadAerodrome, useArrivalPlan } from '../../lib/useArrivalPlan';
@@ -67,7 +67,7 @@ import {
   airspaceSummary, restrictedAhead, roundedRoute, routeLengthNm, turnRadiusNm,
 } from '../../lib/navigation';
 import { toMagnetic, variationAt } from '../../lib/enroute';
-import { distanceNm, type Forecast, forecastAt, fromOf, speedOf, type Wind, windNow } from '../../lib/openMeteo';
+import { distanceNm, type Forecast, forecastAt, fromOf, snowNow, speedOf, type Wind, windNow } from '../../lib/openMeteo';
 import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
 import { type HorizonRunway, horizonRunwayOf, runwayPicture } from '../../lib/horizonRunway';
@@ -75,7 +75,7 @@ import { flightDirector, verticalPlan } from '../../lib/flightDirector';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, terrainAt, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 import { Cover, useCover } from '../../lib/landcover';
 import { DITCHING_AGL_FT, DITCHING_CHECKLIST, ICE_NOTES, iceSeason, type LandingSpot, landingSpots, spotName } from '../../lib/landingSpots';
-import { groundFarNm, groundPicture, linesSeen, obstaclesSeen, trafficSeen, waypointSeen } from '../../lib/horizonScene';
+import { groundFarNm, groundPicture, linesSeen, obstaclesSeen, trafficSeen, waypointSeen, WINTER_SNOW_M } from '../../lib/horizonScene';
 
 export interface NavigationModeProps {
   /** The planned flight; null flies without a route (GPS only): everything around the aircraft instead. */
@@ -181,6 +181,8 @@ const TERRAIN_AROUND_NM = 10;
 const OBSTACLE_RANGE_NM = 10;
 /** Slower than this, kt, on the ground: a taxi clearance can be shown; faster (taking off), it goes. */
 const TAXI_MAX_KT = 40;
+/** The heading on the horizon from a field's METAR wind this near it and this low; else the forecast's. */
+const VIEW_METAR_NM = 6, VIEW_METAR_AGL_FT = 2000;
 /** A touch and go this soon after a landing counted is the same one, ms. */
 const TOUCH_AND_GO_SAME_MS = 120_000;
 /** At the end of the taxi route: this near it, m. */
@@ -1643,8 +1645,23 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // The horizon's picture: the ground by what it is, obstacles, traffic and the next waypoint.
   // (Without the colours, one plain ground: the obstacles, traffic and waypoint are still drawn on it.)
   // Worked out again for each frame the horizon draws (LiveAttitude), from where the aircraft is then.
+  // In the air, the view looks where the nose points (the track less the crab into the wind), as out of
+  // the windscreen; the flight path marker shows the track. Near a field, its METAR's wind (the surface
+  // wind, on final); elsewhere the forecast's at this height.
+  const airborne = blockLog.phase === 'airborne';
+  const viewWind = React.useMemo(() => {
+    if (!airborne || !fix) return null;
+    const lowNear = (p: { lat: number; lon: number; elevationFt?: number | null } | null | undefined) => !!p
+      && distanceNm(fix.lat, fix.lon, p.lat, p.lon) <= VIEW_METAR_NM && (fix.altFt == null || fix.altFt - (p.elevationFt ?? 0) <= VIEW_METAR_AGL_FT);
+    const near = trip && lowNear(trip.arrival) ? arrivalMetar : trip && lowNear(trip.departure) ? departureMetar : null;
+    const m = near ? metarWind(near) : null;
+    if (m && near) return { wind: m, from: `${near.station} METAR` };
+    return wind ? { wind, from: 'forecast' } : null;
+  }, [airborne, fix, trip, arrivalMetar, departureMetar, wind]);
+  const winter = React.useMemo(() => { const d = forecast ? snowNow(forecast.f) : null; return d != null && d >= WINTER_SNOW_M; }, [forecast]);
   const horizonAt = React.useCallback((f: LiveFix): HorizonPicture => {
-    const eye = eyeOf(f as Fix);
+    const crab = viewWind ? headingFromWind(f.trackDeg, f.speedKt, viewWind.wind) : null;
+    const eye = eyeOf((crab ? { ...f, trackDeg: crab.headingDeg } : f) as Fix);
     const runway = (() => {
       if (!eye) return null;
       const landing = landingOnHorizon ? runwayPicture(landingOnHorizon, eye) : null;
@@ -1662,9 +1679,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       traffic: eye && showTraffic ? trafficSeen(eye, traffic) : [],
       waypoint: eye && target ? waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel) : null,
       taxi: taxi && f.trackDeg != null ? taxiSeen(taxi.route, { lat: f.lat, lon: f.lon, trackDeg: f.trackDeg }) : [],
+      driftDeg: crab?.driftDeg ?? null,
+      windFrom: crab ? viewWind?.from ?? null : null,
     };
   }, [landingOnHorizon, takeoffOnHorizon, showFd, vertical, directTo, dto, flown, groundCover, cover, terrain, groundFt,
-    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel, taxi]);
+    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel, taxi, viewWind]);
   // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
   // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
   const warningKey: Record<DismissKind, string | null> = {
@@ -2587,7 +2606,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         {horizonOn && fix && (() => {
           const attitude = (scale: number) => (
             <LiveAttitude fix={fix} turnDps={turnDps} scale={scale} timeScale={started === 'demo' ? demoSpeed : 1} picture={horizonAt}
-              dim={night ? 'night' : resolvedTheme === 'dark' ? 'dark' : null}/>
+              dim={night ? 'night' : resolvedTheme === 'dark' ? 'dark' : null} winter={winter}/>
           );
           return horizonMain ? (
             <>
