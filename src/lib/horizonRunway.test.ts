@@ -1,4 +1,4 @@
-import { defaultWidthM, endAlong, horizonRunwayOf, runwayAxis, runwayPicture, type HorizonRunway, windOnRunway } from './horizonRunway';
+import { defaultWidthM, endAlong, horizonRunwayOf, runwayAxis, runwayPicture, type HorizonRunway, runwayMarkings, windOnRunway } from './horizonRunway';
 
 // A runway 2,000 m long heading north (00), 30 m wide, at 100 ft.
 const start = { lat: 59.6, lon: 16.6 };
@@ -66,7 +66,7 @@ it('builds the runway from the layout\'s far end, else the runway data\'s, else 
   const layout = { code: 'ESXX', available: true, features: [
     { kind: 'runway', ref: '01/19', widthM: 40, surface: 'asphalt', points: [[59.5901, 16.6], [59.6098, 16.6]] as Array<[number, number]> },
   ] };
-  expect(horizonRunwayOf(field, end, thr, layout)).toEqual({ ident: '01', start: thr, end: { lat: 59.6098, lon: 16.6 }, widthM: 40, elevationFt: 120 });
+  expect(horizonRunwayOf(field, end, thr, layout)).toEqual({ ident: '01', start: thr, end: { lat: 59.6098, lon: 16.6 }, widthM: 40, elevationFt: 120, paved: true });
   expect(horizonRunwayOf(field, end, thr, null)).toMatchObject({ end: { lat: 59.61, lon: 16.6 }, widthM: 45 });
   const bare = { ...field, runways: [{ ...field.runways[0], heLat: null, heLon: null }] };
   const r = horizonRunwayOf(bare, end, thr, null);
@@ -101,5 +101,24 @@ describe('the wind on the runway', () => {
   it('calm or variable: nothing', () => {
     expect(windOnRunway(rwy, eye, { fromTrue: 330, kt: 2 })).toBeNull();
     expect(windOnRunway(rwy, eye, { fromTrue: null, kt: 6 })).toBeNull();
+  });
+});
+
+describe('the painted markings', () => {
+  it('ESOW 01 (2,580 m, 45 m): 12 threshold bars, the aiming point at 400 m, six touchdown zone pairs', () => {
+    const m = runwayMarkings(2580, 45);
+    expect(m.filter(x => x.from === 6)).toHaveLength(12);
+    expect(m.filter(x => x.from === 400)).toHaveLength(2);
+    expect(m.every(x => Math.abs(x.left) <= 22.5 && Math.abs(x.right) <= 22.5)).toBe(true);
+  });
+  it('a short runway: the aiming point at 150 m, nearer than the touchdown zone bars would be', () => {
+    expect(runwayMarkings(700, 23).filter(x => x.from === 150 && x.to === 180)).toHaveLength(2);
+  });
+  it('seen on final for a paved runway, none on grass', () => {
+    const start = { lat: 59.6, lon: 16.6 };
+    const rwy = { ident: '01', start, end: endAlong(start, 0, 2580 / 0.3048), widthM: 45, elevationFt: 20 };
+    const eye = { lat: 59.6 - 0.5 / 60, lon: 16.6, altFt: 20 + 160, trackDeg: 0 };
+    expect(runwayPicture(rwy, eye)?.marks?.length).toBeGreaterThan(20);
+    expect(runwayPicture({ ...rwy, paved: false }, eye)?.marks).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { newApproachWatch, overRunway, runwayZoom, RUNWAY_ZOOM, watchApproach, type ApproachWatch } from './airportPhase';
+import { airportMapNow, newApproachWatch, overRunway, runwayZoom, RUNWAY_ZOOM, watchApproach, type ApproachWatch } from './airportPhase';
 import type { AirportLayout } from './airportLayout';
 
 // A north-south runway about 2 km long.
@@ -65,4 +65,23 @@ test('a full stop is no touch and go: below 30 kt it has landed', () => {
   let r = step(newApproachWatch(), 400, -500);
   for (const kt of [60, 45, 35, 25]) r = step(r.watch, 0, -50, kt);
   expect(r.watch.field).toBeNull();
+});
+
+describe('the airport map or the horizon', () => {
+  const rwy = { halfWidthM: 22.5, touchdownZoneEndM: 445 };
+  const base = { atField: true, vsFpm: -400, airborne: true, aboveFieldFt: 10 };
+  it('on final slow into a headwind, over the numbers: still the horizon; past the touchdown zone: the map', () => {
+    expect(airportMapNow(false, { ...base, kt: 38, landing: { ...rwy, alongM: 60, acrossM: 2 } })).toBe(false);
+    expect(airportMapNow(false, { ...base, kt: 38, landing: { ...rwy, alongM: 500, acrossM: 2 } })).toBe(true);
+  });
+  it('a go-around: the horizon again climbing through 25 ft, whatever the speed', () => {
+    expect(airportMapNow(true, { ...base, kt: 38, vsFpm: 600, aboveFieldFt: 30, landing: { ...rwy, alongM: 700, acrossM: 0 } })).toBe(false);
+    expect(airportMapNow(true, { ...base, kt: 38, vsFpm: 600, aboveFieldFt: 15, landing: { ...rwy, alongM: 700, acrossM: 0 } })).toBe(true);
+  });
+  it('taxiing after the landing is logged, or before the takeoff: the map; fast again: the horizon', () => {
+    expect(airportMapNow(false, { ...base, airborne: false, kt: 12, landing: null })).toBe(true);
+    expect(airportMapNow(true, { ...base, airborne: false, kt: 44, landing: null })).toBe(true);
+    expect(airportMapNow(true, { ...base, airborne: false, kt: 47, landing: null })).toBe(false);
+    expect(airportMapNow(true, { ...base, atField: false, airborne: false, kt: 12, landing: null })).toBe(false);
+  });
 });

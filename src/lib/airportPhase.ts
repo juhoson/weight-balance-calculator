@@ -115,3 +115,38 @@ export function watchApproach(w: ApproachWatch, fix: { speedKt: number | null; t
   }
   return { watch: newApproachWatch(), goAround: null };
 }
+
+/** Above the runway by this much, ft, and climbing: a go-around, the horizon again. */
+export const GO_AROUND_AGL_FT = 25;
+/** The airport map below this ground speed, kt (left again only past it + 5, so it doesn't flicker). */
+export const MAP_BELOW_KT = 40;
+
+export interface AirportMapInput {
+  /** At a field whose layout is drawn. */
+  atField: boolean;
+  kt: number;
+  vsFpm: number | null;
+  /** In the air by the block log (taken off, the landing not yet logged). */
+  airborne: boolean;
+  /** Where the aircraft is on the landing runway, if near it. */
+  landing: { alongM: number; acrossM: number; halfWidthM: number; touchdownZoneEndM: number } | null;
+  /** Height above the field (GPS), ft, near it. */
+  aboveFieldFt: number | null;
+}
+
+/**
+ * The airport map instead of the horizon: on the ground and slow (taxiing, or rolled out after the
+ * landing). On the way in, only once past the touchdown zone's markings on the runway (not over the
+ * numbers slow into a headwind); and the horizon again at once for a go-around, climbing above 25 ft.
+ */
+export function airportMapNow(was: boolean, i: AirportMapInput): boolean {
+  if (!i.atField) return false;
+  if (i.aboveFieldFt != null && i.aboveFieldFt > GO_AROUND_AGL_FT && (i.vsFpm ?? 0) > GO_AROUND_FPM) return false;
+  const slow = i.kt < MAP_BELOW_KT || (was && i.kt <= MAP_BELOW_KT + 5);
+  if (!slow) return false;
+  if (!i.airborne) return true;
+  const l = i.landing;
+  if (l && Math.abs(l.acrossM) <= l.halfWidthM + 60 && l.alongM >= -300) return was || l.alongM >= l.touchdownZoneEndM;
+  // In the air elsewhere: the horizon until the landing is logged.
+  return false;
+}

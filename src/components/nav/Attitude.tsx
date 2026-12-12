@@ -242,6 +242,11 @@ const RunwayDrawing: React.FC<{ pic: RunwayPicture; pxPerDeg: number; ghost?: bo
           <path d={brackets} fill="none" stroke="#ffffff" strokeWidth={2} strokeLinecap="round"/>
         </g>
       )}
+      {(pic.marks ?? []).length > 0 && (
+        // The painted markings: one path, and only once they're more than specks.
+        <path data-testid="horizon-runway-marks" fill="#f8fafc" opacity={0.92}
+          d={(pic.marks ?? []).filter(q => dist(q[0], q[2]) >= 1.5).map(q => `M${pts(q).replace(/ /g, 'L')}Z`).join('')}/>
+      )}
       {pic.dashes.map(([a, b], i) => {
         const [x1, y1] = xy(a), [x2, y2] = xy(b);
         return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#f8fafc" strokeWidth={1}/>;

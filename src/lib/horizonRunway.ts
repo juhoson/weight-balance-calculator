@@ -19,6 +19,8 @@ export interface HorizonRunway {
   end: At;
   widthM: number;
   elevationFt: number;
+  /** False for grass, gravel and the like: no painted markings drawn. Unknown counts as paved. */
+  paved?: boolean;
 }
 
 export interface RunwayPicture {
@@ -35,6 +37,46 @@ export interface RunwayPicture {
   threshold: Deg | null;
   /** From the aircraft to the threshold, NM. */
   nm: number;
+  /**
+   * The painted markings as seen (paved runways): the threshold bars, the aiming point and the touchdown
+   * zone's bars, each a quadrilateral.
+   */
+  marks?: Deg[][];
+}
+
+/**
+ * Where the painted markings are, m from the threshold and right of the centreline (ICAO Annex 14, a
+ * little simplified): the threshold bars from 6 m, 30 m long; the aiming point at 150 to 400 m by the
+ * runway's length; the touchdown zone's pairs of bars every 150 m from 150 m (more on longer runways).
+ */
+export function runwayMarkings(lengthM: number, widthM: number): Array<{ from: number; to: number; left: number; right: number }> {
+  const half = widthM / 2;
+  const out: Array<{ from: number; to: number; left: number; right: number }> = [];
+  // Threshold: bars 1.8 m wide with gaps as wide, in two groups either side of a 2-bar-wide middle.
+  const bars = widthM >= 45 ? 12 : widthM >= 30 ? 8 : widthM >= 23 ? 6 : 4;
+  const w = 1.8, gap = (half - 1.5 - (bars / 2) * w) / (bars / 2);
+  for (let i = 0; i < bars / 2; i++) {
+    const inner = 1.8 + i * (w + Math.max(0.6, gap));
+    out.push({ from: 6, to: 36, left: inner, right: inner + w }, { from: 6, to: 36, left: -inner - w, right: -inner });
+  }
+  const aimLong = lengthM < 1200 ? 30 : 45;
+  const aim = touchdownZoneEndM(lengthM) - aimLong, aimWide = Math.max(4, half * 0.25), aimInner = Math.max(3, half * 0.3);
+  out.push({ from: aim, to: aim + aimLong, left: aimInner, right: aimInner + aimWide },
+    { from: aim, to: aim + aimLong, left: -aimInner - aimWide, right: -aimInner });
+  const pairs = lengthM < 900 ? 1 : lengthM < 1200 ? 2 : lengthM < 1500 ? 3 : lengthM < 2400 ? 4 : 6;
+  const tdzInner = Math.max(3, half * 0.3), tdzW = 1.8;
+  let placed = 0;
+  for (let a = 150; placed < pairs && a < lengthM / 2; a += 150) {
+    if (Math.abs(a - aim) < 60) continue;
+    const bar = (k: number) => [
+      { from: a, to: a + 22.5, left: tdzInner + k * 3, right: tdzInner + k * 3 + tdzW },
+      { from: a, to: a + 22.5, left: -tdzInner - k * 3 - tdzW, right: -tdzInner - k * 3 }];
+    // Fewer bars further in: three, then two, then one each side.
+    const n = placed < 2 ? 3 - placed : 1;
+    for (let k = 0; k < n; k++) out.push(...bar(k));
+    placed++;
+  }
+  return out;
 }
 
 const M_PER_NM = 1852;
@@ -77,6 +119,9 @@ export function endAlong(start: At, headingDeg: number, lengthFt: number): At {
   };
 }
 
+/** Surfaces with no painted markings. */
+const UNPAVED = /gr[as]|turf|dirt|grav|sand|soil|earth|clay|snow|ice|water|unpaved/i;
+
 /** A runway's usual width when the layout doesn't say: long ones are wider. */
 export const defaultWidthM = (lengthFt: number | null | undefined) => ((lengthFt ?? 0) >= 6000 ? 45 : 30);
 
@@ -111,7 +156,10 @@ export function runwayPicture(
   const onIt = Math.abs(eyeAcross) < half + 60 && eyeAlong > -60;
   // From just ahead of the nose, as the pilot sees it lined up: the runway fills the view's bottom
   // (only as near as keeps its edges in the picture).
-  const nose = Math.min(40, Math.max(NOSE_M, (half + Math.abs(eyeAcross)) / Math.tan(rad(MAX_OFF_TRACK_DEG - 5))));
+  // Looking at an angle to it (crabbed, or turning onto it), further ahead: the near edge must still be in the picture.
+  const angled = Math.abs(wrap180(headingDeg - eye.trackDeg));
+  const nose = Math.min(onIt && angled > 2 ? 120 : 40,
+    Math.max(NOSE_M, (half + Math.abs(eyeAcross)) / Math.tan(rad(Math.max(10, MAX_OFF_TRACK_DEG - 5 - angled)))));
   const from = onIt ? Math.max(0, eyeAlong + nose) : 0;
   if (from >= lengthM - 50) return null;
   const steps = 16;
@@ -126,10 +174,15 @@ export function runwayPicture(
   }
   const approach = from > 0 ? [] : Array.from({ length: 13 }, (_, i) => seen(-(APPROACH_NM * M_PER_NM * i) / 12, 0))
     .filter((p): p is Deg => p !== null);
-  const [nearLeft, nearRight, farLeft, farRight] = from > 30 ? [null, null, null, null]
-    : [seen(30, -half * 0.6), seen(30, half * 0.6), seen(90, -half * 0.6), seen(90, half * 0.6)];
+  // The numbers 12 m past the threshold bars (ICAO), 9 m long, here a little longer to be read.
+  const [nearLeft, nearRight, farLeft, farRight] = from > 48 ? [null, null, null, null]
+    : [seen(48, -half * 0.6), seen(48, half * 0.6), seen(100, -half * 0.6), seen(100, half * 0.6)];
   const numbers = nearLeft && nearRight && farLeft && farRight ? { nearLeft, nearRight, farLeft, farRight } : null;
-  return { ident: r.ident, outline: outline as Deg[], dashes, approach, numbers, threshold: from > 0 ? null : seen(0, 0), nm };
+  const marks = r.paved === false ? [] : runwayMarkings(lengthM, r.widthM)
+    .filter(m => m.from >= from)
+    .map(m => [seen(m.from, m.left), seen(m.from, m.right), seen(m.to, m.right), seen(m.to, m.left)])
+    .filter((q): q is Deg[] => q.every(p => p !== null));
+  return { ident: r.ident, outline: outline as Deg[], dashes, approach, numbers, threshold: from > 0 ? null : seen(0, 0), nm, marks };
 }
 
 /**
@@ -148,6 +201,7 @@ export function horizonRunwayOf(field: AirportInfo, end: { runway: string; headi
     : (data && other ? endAt(data, other) : null) ?? endAlong(threshold, end.headingDeg, end.lengthFt ?? data?.lengthFt ?? 2600);
   return {
     ident: end.runway, start: threshold, end: far,
+    paved: (() => { const surface = way?.f.surface || data?.surface; return !surface || !UNPAVED.test(surface); })(),
     widthM: way?.f.widthM && way.f.widthM > 5 ? way.f.widthM : defaultWidthM(end.lengthFt ?? data?.lengthFt),
     elevationFt: field.elevationFt ?? 0,
   };
@@ -206,4 +260,17 @@ export function windOnRunway(r: HorizonRunway, eye: { lat: number; lon: number; 
     label: `${pad(wind.fromTrue)}°/${Math.round(wind.kt)}${wind.gustKt ? `G${Math.round(wind.gustKt)}` : ''}`,
     at: arrows[0][0],
   };
+}
+
+/** Where a point is from a runway's threshold: m along it (towards its far end) and m right of its centreline. */
+export function alongRunway(r: Pick<HorizonRunway, 'start' | 'end'>, p: At): { alongM: number; acrossM: number } {
+  const { headingDeg } = runwayAxis(r);
+  const [e, n] = enu(r.start, p);
+  const ux = Math.sin(rad(headingDeg)), uy = Math.cos(rad(headingDeg));
+  return { alongM: e * ux + n * uy, acrossM: e * uy - n * ux };
+}
+
+/** Where the touchdown zone's aiming point markings end, m from the threshold (see runwayMarkings). */
+export function touchdownZoneEndM(lengthM: number): number {
+  return lengthM < 800 ? 180 : lengthM < 1200 ? 280 : lengthM < 2400 ? 345 : 445;
 }

@@ -56,7 +56,7 @@ import { loadAerodrome, useArrivalPlan } from '../../lib/useArrivalPlan';
 import { type FiledPlan, loadFiledPlan, storeFiledPlan } from '../../lib/icaoFlightPlan';
 import { type Clip, clockClip, digitClips, hush, inMinutesClip, say, toSay, unlockVoice } from '../../lib/voice';
 import { callDue, daylightWarning, isAfterSunset, floorAhead, type FuelPlan, FUEL_WARN_MIN, fuelState, PUMP_OFF_AFTER_MS, QNH_NM, tankSwitchDue } from '../../lib/flightWarnings';
-import { type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
+import { airportMapNow, type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
 import { type ArrivalPoint, circuitNext, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
 import RouteProfileChart from '../route/RouteProfileChart';
 import { useObstacles } from '../../lib/worldObstacles';
@@ -70,7 +70,7 @@ import { toMagnetic, variationAt } from '../../lib/enroute';
 import { distanceNm, type Forecast, forecastAt, fromOf, snowNow, speedOf, type Wind, windNow } from '../../lib/openMeteo';
 import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
-import { endAlong, type HorizonRunway, horizonRunwayOf, runwayAxis, runwayPicture, WIND_SHOWN_KT, windOnRunway } from '../../lib/horizonRunway';
+import { alongRunway, endAlong, type HorizonRunway, horizonRunwayOf, runwayAxis, runwayPicture, touchdownZoneEndM, WIND_SHOWN_KT, windOnRunway } from '../../lib/horizonRunway';
 import { flightDirector, verticalPlan } from '../../lib/flightDirector';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, terrainAt, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 import { Cover, useCover } from '../../lib/landcover';
@@ -183,6 +183,8 @@ const OBSTACLE_RANGE_NM = 10;
 const TAXI_MAX_KT = 40;
 /** Within this of the landing runway in view, NM: the horizon shows the runway without the flight director. */
 const FINAL_CLEAR_NM = 3;
+/** The horizon looks along the track again below this, ft above the ground (the crab is taken out in the flare). */
+const CRAB_MIN_AGL_FT = 50;
 /** The arrival's wind drawn on its runway within this, NM (on the horizon and the map). */
 const WIND_RUNWAY_NM = 5;
 /** ... and its threshold within this of straight ahead, degrees (on final, not abeam it on the downwind). */
@@ -1053,14 +1055,22 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // with the map the main view, the HUD's tapes can be on it too.
   const { main: mainView, setMain: setMainView, inset: showInset, toggleInset, mapHud, toggleMapHud } = useViews();
   // Taxiing at a field whose layout is drawn: the airport map from above only, no horizon (the main view
-  // chosen comes back on the takeoff roll). Left again only past TAXI_MAX_KT + 5, so it doesn't flicker.
+  // chosen comes back on the takeoff roll). On the way in only once rolled past the touchdown zone, and
+  // the horizon again for a go-around (see airportMapNow).
   const [taxiing, setTaxiing] = React.useState(false);
   React.useEffect(() => {
     const kt = fix?.speedKt ?? 0;
     const atField = !!fix && Object.values(layouts).some(l => l.features.some(f => (f.kind === 'runway' || f.kind === 'taxiway')
       && f.points.some(p => distanceNm(fix.lat, fix.lon, p[0], p[1]) <= TAXI_FIELD_NM)));
-    setTaxiing(was => atField && (kt < TAXI_MAX_KT || (was && kt <= TAXI_MAX_KT + 5)));
-  }, [fix, layouts]);
+    const r = landingOnHorizon;
+    const near = !!fix && !!r && distanceNm(fix.lat, fix.lon, r.start.lat, r.start.lon) <= 3;
+    const on = near && fix && r ? alongRunway(r, fix) : null;
+    setTaxiing(was => airportMapNow(was, {
+      atField, kt, vsFpm: fix?.vsFpm ?? null, airborne: blockLog.phase === 'airborne',
+      landing: on && r ? { ...on, halfWidthM: r.widthM / 2, touchdownZoneEndM: touchdownZoneEndM(runwayAxis(r).lengthM) } : null,
+      aboveFieldFt: near && r && fix?.altFt != null ? fix.altFt - r.elevationFt : null,
+    }));
+  }, [fix, layouts, landingOnHorizon, blockLog.phase]);
   const horizonMain = mainView === 'horizon' && !!started && !taxiing;
   /** The horizon is seen: the main view, or in the window over the map. */
   const horizonOn = !!started && !taxiing && (horizonMain || showInset);
@@ -1703,7 +1713,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }, [airborne, fix, trip, arrivalMetar, departureMetar, wind]);
   const winter = React.useMemo(() => { const d = forecast ? snowNow(forecast.f) : null; return d != null && d >= WINTER_SNOW_M; }, [forecast]);
   const horizonAt = React.useCallback((f: LiveFix): HorizonPicture => {
-    const crab = viewWind ? headingFromWind(f.trackDeg, f.speedKt, viewWind.wind) : null;
+    // Not in the flare and on the runway (lower than CRAB_MIN_AGL_FT): the nose is straightened along it there.
+    // Near the landing runway its own elevation (the terrain grid can be tens of feet off at a field).
+    const nearRunway = landingOnHorizon && distanceNm(f.lat, f.lon, landingOnHorizon.start.lat, landingOnHorizon.start.lon) <= 3;
+    const heightFt = nearRunway && f.altFt != null ? f.altFt - landingOnHorizon.elevationFt : aglFt;
+    const crab = viewWind && (heightFt == null || heightFt >= CRAB_MIN_AGL_FT) ? headingFromWind(f.trackDeg, f.speedKt, viewWind.wind) : null;
     const eye = eyeOf((crab ? { ...f, trackDeg: crab.headingDeg } : f) as Fix);
     const landing = eye && landingOnHorizon ? runwayPicture(landingOnHorizon, eye) : null;
     const runway = (() => {
@@ -1733,7 +1747,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       windFrom: crab ? viewWind?.from ?? null : null,
     };
   }, [landingOnHorizon, takeoffOnHorizon, showFd, vertical, directTo, dto, flown, groundCover, cover, terrain, groundFt,
-    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel, taxi, viewWind, arrivalMetar]);
+    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel, taxi, viewWind, arrivalMetar, aglFt]);
   // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
   // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
   const warningKey: Record<DismissKind, string | null> = {
