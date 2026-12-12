@@ -1,4 +1,4 @@
-import { defaultWidthM, endAlong, horizonRunwayOf, runwayAxis, runwayPicture, type HorizonRunway } from './horizonRunway';
+import { defaultWidthM, endAlong, horizonRunwayOf, runwayAxis, runwayPicture, type HorizonRunway, windOnRunway } from './horizonRunway';
 
 // A runway 2,000 m long heading north (00), 30 m wide, at 100 ft.
 const start = { lat: 59.6, lon: 16.6 };
@@ -80,4 +80,26 @@ it('lined up on the runway: drawn from just ahead of the nose, filling the botto
   expect(Math.min(...ys)).toBeLessThan(-6);
   expect(pic.outline.every(([x]) => Math.abs(x) < 75)).toBe(true);
   expect(pic.numbers).not.toBeNull();
+});
+
+describe('the wind on the runway', () => {
+  // ESSX 05 (heading about 050°), 0.5 NM out at 300 ft, METAR 330°/12: a crosswind from the left.
+  const start = { lat: 59.578, lon: 16.63 };
+  const rwy = { ident: '05', start, end: endAlong(start, 50, 2900), widthM: 23, elevationFt: 150 };
+  const eye = { ...endAlong(start, 230, 3038), altFt: 450, trackDeg: 50 };
+  it('arrows across the touchdown zone, blowing from left to right', () => {
+    const w = windOnRunway(rwy, eye, { fromTrue: 330, kt: 12 });
+    expect(w?.arrows).toHaveLength(2);
+    w?.arrows.forEach(([tail, head]) => expect(head[0]).toBeGreaterThan(tail[0]));
+    expect(w?.label).toBe('330°/12');
+  });
+  it('a headwind points back at the aircraft (down the picture); gusts in the words', () => {
+    const w = windOnRunway(rwy, eye, { fromTrue: 50, kt: 15, gustKt: 25 });
+    w?.arrows.forEach(([tail, head]) => expect(head[1]).toBeLessThan(tail[1]));
+    expect(w?.label).toBe('050°/15G25');
+  });
+  it('calm or variable: nothing', () => {
+    expect(windOnRunway(rwy, eye, { fromTrue: 330, kt: 2 })).toBeNull();
+    expect(windOnRunway(rwy, eye, { fromTrue: null, kt: 6 })).toBeNull();
+  });
 });

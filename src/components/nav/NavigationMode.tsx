@@ -70,7 +70,7 @@ import { toMagnetic, variationAt } from '../../lib/enroute';
 import { distanceNm, type Forecast, forecastAt, fromOf, snowNow, speedOf, type Wind, windNow } from '../../lib/openMeteo';
 import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
-import { type HorizonRunway, horizonRunwayOf, runwayPicture } from '../../lib/horizonRunway';
+import { endAlong, type HorizonRunway, horizonRunwayOf, runwayAxis, runwayPicture, WIND_SHOWN_KT, windOnRunway } from '../../lib/horizonRunway';
 import { flightDirector, verticalPlan } from '../../lib/flightDirector';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, terrainAt, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 import { Cover, useCover } from '../../lib/landcover';
@@ -183,6 +183,8 @@ const OBSTACLE_RANGE_NM = 10;
 const TAXI_MAX_KT = 40;
 /** Within this of the landing runway in view, NM: the horizon shows the runway without the flight director. */
 const FINAL_CLEAR_NM = 3;
+/** The arrival's wind drawn on its runway within this, NM (on the horizon and the map). */
+const WIND_RUNWAY_NM = 5;
 /** ... and its threshold within this of straight ahead, degrees (on final, not abeam it on the downwind). */
 const FINAL_AHEAD_DEG = 25;
 /** On the ground below this ground speed, kt (with the block log not airborne): warnings not spoken. */
@@ -1328,6 +1330,38 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       .addTo(group);
   }, [lineUpRoute, lineUpRunway, mapGen]);
 
+  const arrivalMetar = trip?.points?.find(p => p.role === 'ARRIVAL')?.metar ?? null;
+  // On the way in, the arrival's METAR wind by its runway on the map: a small arrow the way it blows.
+  const nearArrival = !!fix && !!landingOnHorizon
+    && distanceNm(fix.lat, fix.lon, landingOnHorizon.start.lat, landingOnHorizon.start.lon) <= WIND_RUNWAY_NM;
+  const mapWind = nearArrival && landingOnHorizon && arrivalMetar?.windDirTrue != null && arrivalMetar.windKt != null
+    && arrivalMetar.windKt >= WIND_SHOWN_KT
+    ? { runway: landingOnHorizon, fromTrue: arrivalMetar.windDirTrue, kt: arrivalMetar.windKt, gustKt: arrivalMetar.gustKt ?? null } : null;
+  const mapWindKey = mapWind ? `${mapWind.runway.ident}|${mapWind.fromTrue}|${mapWind.kt}|${mapWind.gustKt}` : '';
+  const windLayer = React.useRef(L.layerGroup());
+  React.useEffect(() => {
+    const group = windLayer.current;
+    group.clearLayers();
+    const map = mapRef.current;
+    if (!map || !mapWind) return;
+    group.addTo(map);
+    const { lengthM, headingDeg } = runwayAxis(mapWind.runway);
+    // Beside the touchdown zone, upwind of the centreline, so it doesn't cover the runway.
+    const tdz = endAlong(mapWind.runway.start, headingDeg, Math.min(300, lengthM / 3) / 0.3048);
+    const at = endAlong(tdz, mapWind.fromTrue, 120 / 0.3048);
+    const to = (mapWind.fromTrue + 180) % 360;
+    const words = `${pad3(mapWind.fromTrue)}°/${mapWind.kt}${mapWind.gustKt ? `G${mapWind.gustKt}` : ''}`;
+    L.marker([at.lat, at.lon], {
+      icon: L.divIcon({
+        className: 'runway-wind', iconSize: [26, 26], iconAnchor: [13, 13],
+        html: `<svg width="26" height="26" viewBox="-13 -13 26 26" aria-hidden="true" style="transform: rotate(${to}deg); opacity: .85">`
+          + '<path d="M0 10 V-8 M-5 -3 L0 -9 L5 -3" fill="none" stroke="#0f172a" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>'
+          + '<path d="M0 10 V-8 M-5 -3 L0 -9 L5 -3" fill="none" stroke="#0284c7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      }),
+      interactive: false, keyboard: false, title: `Wind ${words}`,
+    }).bindTooltip(upright(words), { permanent: true, direction: 'right', offset: [10, 0], className: 'route-map-label' }).addTo(group);
+  }, [mapWindKey, mapGen]);
+
   // Where everything is now.
   const leg = fix && navRoute.length > 1 ? activeLeg(navRoute, fix) : null;
   // On the profile: how far along the planned route (measured as the chart does) and how high.
@@ -1387,7 +1421,6 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const daylight = fix ? daylightWarning(fix.at, etaAt, trip ? trip.arrival : fix) : null;
   const [daylightSeen, setDaylightSeen] = React.useState<string | null>(null);
   // Descending to the arrival: its QNH from the METAR, to set.
-  const arrivalMetar = trip?.points?.find(p => p.role === 'ARRIVAL')?.metar ?? null;
   const qnhDue = !!fix && !!trip && arrivalMetar?.qnhHpa != null && (fix.vsFpm ?? 0) < -300
     && distanceNm(fix.lat, fix.lon, trip.arrival.lat, trip.arrival.lon) <= QNH_NM;
   const [qnhSet, setQnhSet] = React.useState(false);
@@ -1693,11 +1726,14 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       traffic: eye && showTraffic ? trafficSeen(eye, traffic) : [],
       waypoint: waypoint && onFinal ? { ...waypoint, at: null } : waypoint,
       taxi: taxi && f.trackDeg != null ? taxiSeen(taxi.route, { lat: f.lat, lon: f.lon, trackDeg: f.trackDeg }) : [],
+      // On the way in: the arrival's METAR wind on the runway (from WIND_RUNWAY_NM).
+      runwayWind: eye && landing && landingOnHorizon && arrivalMetar && landing.nm <= WIND_RUNWAY_NM
+        ? windOnRunway(landingOnHorizon, eye, { fromTrue: arrivalMetar.windDirTrue, kt: arrivalMetar.windKt, gustKt: arrivalMetar.gustKt }) : null,
       driftDeg: crab?.driftDeg ?? null,
       windFrom: crab ? viewWind?.from ?? null : null,
     };
   }, [landingOnHorizon, takeoffOnHorizon, showFd, vertical, directTo, dto, flown, groundCover, cover, terrain, groundFt,
-    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel, taxi, viewWind]);
+    showObstacle, obstaclesHere, showTraffic, traffic, target, targetLabel, taxi, viewWind, arrivalMetar]);
   // Dismissed warnings: hidden and quiet until it changes (another aircraft, obstacle or airspace, the fuel
   // down to the reserve) or clears and comes back; terrain comes back after a minute if still there.
   const warningKey: Record<DismissKind, string | null> = {
