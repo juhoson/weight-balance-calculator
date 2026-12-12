@@ -132,3 +132,15 @@ it('with snow on the ground, the winter colours', () => {
   rerender(<Attitude speedKt={90} altFt={1500} vsFpm={0} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={0} scale={1} ground={[field as never]} winter/>);
   expect(fill()).not.toBe(summer);
 });
+
+it('the runway far out is bracketed so it is found at once; close in, not', () => {
+  const start = { lat: 59.6, lon: 16.6 };
+  const rwy = { ident: '01', start, end: endAlong(start, 0, 900 / 0.3048), widthM: 30, elevationFt: 20 };
+  // ESOW 01 from the iPad recording: 1 NM out, 350 ft up.
+  const far = runwayPicture(rwy, { lat: 59.6 - 1 / 60, lon: 16.6, altFt: 20 + 350, trackDeg: 0 });
+  const near = runwayPicture(rwy, { lat: 59.6 - 0.1 / 60, lon: 16.6, altFt: 20 + 40, trackDeg: 0 });
+  const { rerender } = render(<Attitude speedKt={60} altFt={370} vsFpm={-330} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={-3} scale={1.5} runway={far}/>);
+  expect(screen.getByTestId('horizon-runway-brackets')).toBeInTheDocument();
+  rerender(<Attitude speedKt={60} altFt={60} vsFpm={-330} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={-3} scale={1.5} runway={near}/>);
+  expect(screen.queryByTestId('horizon-runway-brackets')).toBeNull();
+});

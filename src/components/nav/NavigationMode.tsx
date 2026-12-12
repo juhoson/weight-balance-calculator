@@ -181,6 +181,10 @@ const TERRAIN_AROUND_NM = 10;
 const OBSTACLE_RANGE_NM = 10;
 /** Slower than this, kt, on the ground: a taxi clearance can be shown; faster (taking off), it goes. */
 const TAXI_MAX_KT = 40;
+/** Within this of the landing runway in view, NM: the horizon shows the runway without the flight director. */
+const FINAL_CLEAR_NM = 3;
+/** ... and its threshold within this of straight ahead, degrees (on final, not abeam it on the downwind). */
+const FINAL_AHEAD_DEG = 25;
 /** On the ground below this ground speed, kt (with the block log not airborne): warnings not spoken. */
 const GROUND_MAX_KT = 50;
 /** The heading on the horizon from a field's METAR wind this near it and this low; else the forecast's. */
@@ -1668,22 +1672,26 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const horizonAt = React.useCallback((f: LiveFix): HorizonPicture => {
     const crab = viewWind ? headingFromWind(f.trackDeg, f.speedKt, viewWind.wind) : null;
     const eye = eyeOf((crab ? { ...f, trackDeg: crab.headingDeg } : f) as Fix);
+    const landing = eye && landingOnHorizon ? runwayPicture(landingOnHorizon, eye) : null;
     const runway = (() => {
       if (!eye) return null;
-      const landing = landingOnHorizon ? runwayPicture(landingOnHorizon, eye) : null;
       if (landing) return landing;
       const out = takeoffOnHorizon ? runwayPicture(takeoffOnHorizon, eye) : null;
       return out && out.nm <= 3 ? out : null;
     })();
     const elevation = target ? (target as { elevationFt?: number | null }).elevationFt : null;
+    // On final with the runway in view, the runway is the guidance: no flight director bars over it, and
+    // no second marker and name on its threshold (the pointer along the top still says where and how far).
+    const onFinal = !!landing && landing.nm <= FINAL_CLEAR_NM && !!landing.threshold && Math.abs(landing.threshold[0]) <= FINAL_AHEAD_DEG;
+    const waypoint = eye && target ? waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel) : null;
     return {
       runway,
-      fd: showFd && vertical && !directTo && !dto ? flightDirector(flown, vertical, f) : null,
+      fd: showFd && vertical && !directTo && !dto && !onFinal ? flightDirector(flown, vertical, f) : null,
       ground: eye && groundCover && cover ? groundPicture(eye, cover, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [],
       lines: eye && groundCover && cover?.lines ? linesSeen(eye, cover.lines, p => terrainAt(terrain, p) ?? groundFt ?? 0) : [],
       obstacles: eye && showObstacle && obstaclesHere ? obstaclesSeen(eye, obstaclesHere.obstacles, OBSTACLE_MARGIN_FT) : [],
       traffic: eye && showTraffic ? trafficSeen(eye, traffic) : [],
-      waypoint: eye && target ? waypointSeen(eye, target, elevation ?? terrainAt(terrain, target) ?? groundFt ?? 0, targetLabel) : null,
+      waypoint: waypoint && onFinal ? { ...waypoint, at: null } : waypoint,
       taxi: taxi && f.trackDeg != null ? taxiSeen(taxi.route, { lat: f.lat, lon: f.lon, trackDeg: f.trackDeg }) : [],
       driftDeg: crab?.driftDeg ?? null,
       windFrom: crab ? viewWind?.from ?? null : null,

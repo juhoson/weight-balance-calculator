@@ -162,7 +162,7 @@ const Scene: React.FC<{
 };
 
 /** The runway in degrees off the track and above the horizontal, drawn at the horizon's scale. */
-const RunwayDrawing: React.FC<{ pic: RunwayPicture; pxPerDeg: number }> = ({ pic, pxPerDeg }) => {
+const RunwayDrawing: React.FC<{ pic: RunwayPicture; pxPerDeg: number; ghost?: boolean }> = ({ pic, pxPerDeg, ghost = false }) => {
   const xy = ([x, y]: Deg): [number, number] => [x * pxPerDeg, -y * pxPerDeg];
   const pts = (list: Deg[]) => list.map(p => xy(p).map(n => n.toFixed(1)).join(',')).join(' ');
   const dist = (a: Deg, b: Deg) => Math.hypot(a[0] - b[0], a[1] - b[1]) * pxPerDeg;
@@ -174,12 +174,44 @@ const RunwayDrawing: React.FC<{ pic: RunwayPicture; pxPerDeg: number }> = ({ pic
     return { x: nx, y: ny, h: Math.max(4, ny - fy), w: dist(n.nearLeft, n.nearRight) * 0.8 };
   })() : null;
   const label = pic.threshold ? xy(pic.threshold) : null;
+  // Small (far out, or the box zoomed out): brackets round it, so the eye finds it at once.
+  const box = (() => {
+    const all = pic.outline.map(xy);
+    if (all.length === 0) return null;
+    const xs = all.map(p => p[0]), ys = all.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    if (Math.max(x1 - x0, y1 - y0) >= BRACKETS_UNDER_PX) return null;
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const hw = Math.max(BRACKET_MIN_PX, x1 - x0) / 2 + 6, hh = Math.max(BRACKET_MIN_PX, y1 - y0) / 2 + 6;
+    return { cx, cy, hw, hh };
+  })();
+  const brackets = box ? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => {
+    const x = box.cx + sx * box.hw, y = box.cy + sy * box.hh, l = 7;
+    return `M ${x - sx * l} ${y} L ${x} ${y} L ${x} ${y - sy * l}`;
+  }).join(' ') : null;
+  if (ghost) {
+    // Over the HUD: only the edges and brackets, thin and see-through, so behind a tape it still shows.
+    return (
+      <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
+        <polygon points={pts(pic.outline)} fill="none" stroke="#ffffff" strokeWidth={1.2} strokeLinejoin="round" opacity={0.6}/>
+        {brackets && <path d={brackets} fill="none" stroke="#ffffff" strokeWidth={1.5} strokeLinecap="round" opacity={0.6}/>}
+      </svg>
+    );
+  }
   return (
-    <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }}>
+    <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }} data-testid="horizon-runway-drawing">
       {pic.approach.length > 1 && (
         <polyline points={pts(pic.approach)} fill="none" stroke="#f0abfc" strokeWidth={1.5} strokeDasharray="5 4" opacity={0.85}/>
       )}
-      <polygon points={pts(pic.outline)} fill="#3f3f46" stroke="#f8fafc" strokeWidth={1} strokeLinejoin="round"/>
+      {/* A dark halo, then the edges bright: it stands out from fields, forest and snow alike. */}
+      <polygon points={pts(pic.outline)} fill="none" stroke="#0f172a" strokeWidth={4} strokeLinejoin="round" opacity={0.75}/>
+      <polygon points={pts(pic.outline)} fill="#3f3f46" stroke="#ffffff" strokeWidth={1.8} strokeLinejoin="round"/>
+      {brackets && (
+        <g data-testid="horizon-runway-brackets">
+          <path d={brackets} fill="none" stroke="#0f172a" strokeWidth={4.5} strokeLinecap="round"/>
+          <path d={brackets} fill="none" stroke="#ffffff" strokeWidth={2} strokeLinecap="round"/>
+        </g>
+      )}
       {pic.dashes.map(([a, b], i) => {
         const [x1, y1] = xy(a), [x2, y2] = xy(b);
         return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#f8fafc" strokeWidth={1}/>;
@@ -198,6 +230,9 @@ const RunwayDrawing: React.FC<{ pic: RunwayPicture; pxPerDeg: number }> = ({ pic
     </svg>
   );
 };
+
+/** Brackets round the runway while it is drawn smaller than this, px; they frame at least BRACKET_MIN_PX. */
+const BRACKETS_UNDER_PX = 40, BRACKET_MIN_PX = 18;
 
 /** The HUD scale that fits a box of this size (with some margin), within sensible limits. */
 export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
@@ -305,6 +340,12 @@ const Attitude: React.FC<AttitudeProps> = ({
         </div>
       )}
       <Hud speedKt={speedKt} altFt={altFt} vsFpm={vsFpm} trackDeg={trackDeg} bankDeg={bankDeg} turnDps={turnDps} pathDeg={pathDeg} centred scale={scale}/>
+      {runway && (
+        <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-[901] h-0 w-0" data-testid="horizon-runway-over-hud"
+          style={{ transform: tilt, transition }}>
+          <RunwayDrawing pic={runway} pxPerDeg={k} ghost/>
+        </div>
+      )}
       {driftDeg != null && Math.abs(driftDeg) >= DRIFT_SHOWN_DEG && (
         // The flight path marker: where the aircraft is going, the drift off to the side of the nose (the
         // view looks along the heading), at the flight path's height (the middle: the horizon moves by it).
