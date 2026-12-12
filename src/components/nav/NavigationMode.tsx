@@ -57,7 +57,7 @@ import { type FiledPlan, loadFiledPlan, storeFiledPlan } from '../../lib/icaoFli
 import { type Clip, clockClip, digitClips, hush, inMinutesClip, say, unlockVoice } from '../../lib/voice';
 import { callDue, daylightWarning, isAfterSunset, floorAhead, type FuelPlan, FUEL_WARN_MIN, fuelState, PUMP_OFF_AFTER_MS, QNH_NM, tankSwitchDue } from '../../lib/flightWarnings';
 import { type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
-import { type ArrivalPoint, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
+import { type ArrivalPoint, circuitNext, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
 import RouteProfileChart from '../route/RouteProfileChart';
 import { useObstacles } from '../../lib/worldObstacles';
 import { heightText, heightUnknown, obstacleKey, OBSTACLE_AHEAD_NM, OBSTACLE_MARGIN_FT, obstacleAhead, obstacleKind, obstaclePopup, obstaclesAlong, obstacleSvg, obstacleText } from '../../lib/obstacles';
@@ -181,6 +181,8 @@ const TERRAIN_AROUND_NM = 10;
 const OBSTACLE_RANGE_NM = 10;
 /** Slower than this, kt, on the ground: a taxi clearance can be shown; faster (taking off), it goes. */
 const TAXI_MAX_KT = 40;
+/** A touch and go this soon after a landing counted is the same one, ms. */
+const TOUCH_AND_GO_SAME_MS = 120_000;
 /** At the end of the taxi route: this near it, m. */
 const TAXI_THERE_M = 25;
 /** The demo taxies at this, kt. */
@@ -303,6 +305,8 @@ interface GoAroundCircuit {
   /** Standard height above the field (none is published in openAIP), as an altitude. */
   circuitFt: number;
   points: ArrivalPoint[];
+  /** The point flown to now (see circuitNext): the crosswind turn first. */
+  next: number;
 }
 
 /** The border round the small map (px). */
@@ -1320,8 +1324,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     .reduce((m, sg) => Math.max(m, sg.segment.startNm + sg.segment.distanceNm), 0) : 0), [profile]);
   const onPlan = strip && fix && route.length > 1 ? activeLeg(route, fix) : null;
   const profileAt = onPlan && routeNm > 0 ? { nm: (onPlan.alongNm / routeNm) * chartNm, ft: fix?.altFt ?? null } : null;
-  const target = directTo ?? (navRoute.length === 0 ? null : leg ? navRoute[leg.index + 1] : navRoute[navRoute.length - 1]);
-  const targetLabel = directTo ? directTo.code : navRoute.length === 0 ? 'none' : leg ? navLabels[leg.index + 1] : navLabels[navLabels.length - 1];
+  /** The circuit after a go-around or a touch and go (see the approach watch below). */
+  const [goAround, setGoAround] = React.useState<GoAroundCircuit | null>(null);
+  // Round a circuit (after a go-around or a touch and go): its next point, not the threshold behind.
+  const circuitTarget = goAround && !dto ? goAround.points[goAround.next] : null;
+  const target = directTo ?? circuitTarget ?? (navRoute.length === 0 ? null : leg ? navRoute[leg.index + 1] : navRoute[navRoute.length - 1]);
+  const targetLabel = directTo ? directTo.code : circuitTarget && goAround ? `${goAround.code} ${circuitTarget.label}` : navRoute.length === 0 ? 'none' : leg ? navLabels[leg.index + 1] : navLabels[navLabels.length - 1];
   const toTarget = fix && target ? bearingDistance(fix, target) : null;
   // Night colours (a dark map) after sunset where the aircraft is, unless set always on or off.
   // The app's colours: with dark ones, the horizon a little darker too (night colours: much darker).
@@ -1406,7 +1414,6 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const [permittedId, setPermittedId] = React.useState<string | null>(null);
   /** A flight plan marked as filed in the planner: reminded of after landing. */
   const [filedPlan, setFiledPlan] = React.useState<FiledPlan | null>(() => loadFiledPlan());
-  const [goAround, setGoAround] = React.useState<GoAroundCircuit | null>(null);
   const nearFix = nearestStill[0];
   React.useEffect(() => {
     if (!fix) return;
@@ -1414,19 +1421,36 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     const near = nearFix && elev != null && fix.altFt != null ? { code: nearFix.airport.code, aglFt: fix.altFt - elev, nm: nearFix.nm } : null;
     const { watch, goAround: began } = watchApproach(approachWatch.current, fix, near);
     approachWatch.current = watch;
+    // A touch and go is a landing, for the log (unless the roll was slow enough to have counted already).
+    if (began?.touchAndGo) {
+      const log = blockRef.current, at = began.touchAndGo.at ?? fix.at;
+      if (log.landingAt == null || at - log.landingAt > TOUCH_AND_GO_SAME_MS) {
+        blockRef.current = { ...log, landings: log.landings + 1, landingAt: at };
+        setBlockLog(blockRef.current);
+        if (started === 'gps') storeBlockLog(blockRef.current);
+      }
+    }
     if (began && nearFix) {
       const field = nearFix.airport, end = runwayAlong(field, began.trackDeg);
       if (!end) return;
       const controlled = isControlledField(field, airspacesNow);
-      loadAerodrome(field.code).then(a => {
-        const published = a?.code === field.code ? a.circuits.find(c => c.runway === end.runway)?.direction ?? null : null;
+      const show = (published: 'LEFT' | 'RIGHT' | null) => {
         const side = published ?? 'LEFT';
         setGoAround({
           code: field.code, runway: end.runway, side, published: published != null, controlled,
           circuitFt: (field.elevationFt ?? 0) + STANDARD_CIRCUIT_AGL_FT,
           points: circuitPattern(field, end, side, layoutsRef.current[field.code] ?? null),
+          next: 1,
         });
-      }, () => undefined);
+      };
+      // Without a connection (in the air), the standard left-hand one.
+      loadAerodrome(field.code).then(a => show(a?.code === field.code ? a.circuits.find(c => c.runway === end.runway)?.direction ?? null : null),
+        () => show(null));
+    }
+    // Round the circuit: the next point once one is reached or passed.
+    if (goAround) {
+      const next = circuitNext(goAround.points, goAround.next, fix);
+      if (next !== goAround.next) setGoAround({ ...goAround, next });
     }
     // Landed, or gone from the field: the circuit is put away.
     if (goAround && ((fix.speedKt ?? 0) < 35 || !nearFix || nearFix.airport.code !== goAround.code || nearFix.nm > 5)) setGoAround(null);

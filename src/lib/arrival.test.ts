@@ -1,4 +1,4 @@
-import { ahead, arrivalPlan, circuitPattern, circuitSide, isControlledField, landingOptions, landingRunway, runwayAlong, thresholdOf } from './arrival';
+import { ahead, arrivalPlan, circuitNext, circuitPattern, circuitSide, isControlledField, landingOptions, landingRunway, runwayAlong, thresholdOf } from './arrival';
 import type { AirportInfo, AirspaceView, Metar } from '../types/route';
 import { distanceNm } from './openMeteo';
 
@@ -92,4 +92,23 @@ test('the circuit after a go-around: upwind past the far end, round on the circu
   expect(pts[2].lon).toBeGreaterThan(pts[0].lon);
   expect(pts[1].lat).toBeLessThan(pts[0].lat);
   expect(circuitPattern(field, end, 'RIGHT')[2].lon).toBeLessThan(pts[0].lon);
+});
+
+describe('round the circuit after a touch and go', () => {
+  // A square circuit: threshold, crosswind, downwind, base, final, threshold (about 1 NM a side).
+  const pts = [
+    { lat: 59.580, lon: 16.630 }, { lat: 59.610, lon: 16.640 }, { lat: 59.612, lon: 16.600 },
+    { lat: 59.560, lon: 16.590 }, { lat: 59.558, lon: 16.622 }, { lat: 59.580, lon: 16.630 },
+  ];
+  it('climbing out: the crosswind turn next, not the threshold behind', () => {
+    expect(circuitNext(pts, 1, { lat: 59.585, lon: 16.632 })).toBe(1);
+  });
+  it('on once a point is reached, or passed abeam without flying over it', () => {
+    expect(circuitNext(pts, 1, { lat: 59.609, lon: 16.639 })).toBe(2); // within 0.3 NM
+    expect(circuitNext(pts, 2, { lat: 59.600, lon: 16.592 })).toBe(3); // turned downwind early, past the point abeam
+  });
+  it('the last, the threshold, stays', () => {
+    expect(circuitNext(pts, 5, { lat: 59.570, lon: 16.626 })).toBe(5);
+    expect(circuitNext(pts, 5, { lat: 59.581, lon: 16.630 })).toBe(5);
+  });
 });

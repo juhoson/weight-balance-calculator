@@ -58,9 +58,12 @@ export interface ApproachWatch {
   lowestAglFt: number;
   /** True track on the way down: the runway it was lined up with. */
   trackDeg: number | null;
+  /** The slowest since (a touch and go rolls along the runway), and when it was lowest. */
+  slowestKt?: number;
+  lowestAt?: number | null;
 }
 
-export const newApproachWatch = (): ApproachWatch => ({ field: null, lowestAglFt: Infinity, trackDeg: null });
+export const newApproachWatch = (): ApproachWatch => ({ field: null, lowestAglFt: Infinity, trackDeg: null, slowestKt: Infinity, lowestAt: null });
 
 /** An approach is watched from this low above the field, within APPROACH_NM of it. */
 const APPROACH_AGL_FT = 500;
@@ -71,24 +74,44 @@ const GO_AROUND_FPM = 300;
 const GO_AROUND_GAIN_FT = 100;
 /** Slower than this is on the ground: landed, no go-around. */
 const FLYING_KT = 40;
+/**
+ * Rolling along the runway faster than this, an approach is still watched: a touch and go (one of
+ * 12 Dec 2026 at Västerås slowed to 37 kt). Slower is a landing.
+ */
+const ROLLING_KT = 30;
+/** Down to this low and this slow: it touched down (a touch and go), not a go-around in the air. */
+const TOUCHED_AGL_FT = 50, TOUCHED_KT = 50;
 
-export interface GoAround { field: string; trackDeg: number | null }
+export interface GoAround {
+  field: string;
+  trackDeg: number | null;
+  /** It touched down first: a touch and go (a landing, for the log), at this time if known. */
+  touchAndGo?: { at: number | null };
+}
 
 /** The next state of the watch for a fix, and a go-around when one has just begun. */
-export function watchApproach(w: ApproachWatch, fix: { speedKt: number | null; trackDeg: number | null; vsFpm?: number | null },
+export function watchApproach(w: ApproachWatch, fix: { speedKt: number | null; trackDeg: number | null; vsFpm?: number | null; at?: number },
   near: NearField | null): { watch: ApproachWatch; goAround: GoAround | null } {
-  const flying = (fix.speedKt ?? 0) >= FLYING_KT;
-  if (!near || !flying || near.nm > APPROACH_NM) return { watch: newApproachWatch(), goAround: null };
+  const kt = fix.speedKt ?? 0;
+  const watched = !!near && w.field === near.code;
+  // Flying, or (already watching) still rolling fast along the runway in a touch and go.
+  if (!near || near.nm > APPROACH_NM || !(kt >= FLYING_KT || (watched && kt > ROLLING_KT))) return { watch: newApproachWatch(), goAround: null };
   const vs = fix.vsFpm ?? 0;
-  if (w.field === near.code) {
+  if (watched) {
+    const lower = near.aglFt < w.lowestAglFt;
     const lowest = Math.min(w.lowestAglFt, near.aglFt);
+    const slowest = Math.min(w.slowestKt ?? Infinity, kt);
+    const lowestAt = lower ? fix.at ?? null : w.lowestAt ?? null;
     if (vs >= GO_AROUND_FPM && near.aglFt >= lowest + GO_AROUND_GAIN_FT) {
-      return { watch: newApproachWatch(), goAround: { field: near.code, trackDeg: w.trackDeg } };
+      const touched = lowest <= TOUCHED_AGL_FT && slowest <= TOUCHED_KT;
+      return { watch: newApproachWatch(), goAround: { field: near.code, trackDeg: w.trackDeg, ...(touched ? { touchAndGo: { at: lowestAt } } : {}) } };
     }
-    return { watch: { field: w.field, lowestAglFt: lowest, trackDeg: vs <= DESCENDING_FPM ? fix.trackDeg ?? w.trackDeg : w.trackDeg }, goAround: null };
+    // Lined up on the way down, or rolling along the runway (not the climb away, which turns).
+    const track = vs <= DESCENDING_FPM || near.aglFt <= TOUCHED_AGL_FT ? fix.trackDeg ?? w.trackDeg : w.trackDeg;
+    return { watch: { field: w.field, lowestAglFt: lowest, trackDeg: track, slowestKt: slowest, lowestAt }, goAround: null };
   }
   if (near.aglFt < APPROACH_AGL_FT && vs <= DESCENDING_FPM) {
-    return { watch: { field: near.code, lowestAglFt: near.aglFt, trackDeg: fix.trackDeg }, goAround: null };
+    return { watch: { field: near.code, lowestAglFt: near.aglFt, trackDeg: fix.trackDeg, slowestKt: kt, lowestAt: fix.at ?? null }, goAround: null };
   }
   return { watch: newApproachWatch(), goAround: null };
 }

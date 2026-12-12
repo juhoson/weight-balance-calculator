@@ -9,7 +9,7 @@
 import type { AirportInfo, AirspaceView, Metar, Runway } from '../types/route';
 import { type AirportLayout, layoutRunway, runwayEnds as layoutRunwayEnds } from './airportLayout';
 import { airspacesHere } from './navigation';
-import { courseDeg } from './openMeteo';
+import { courseDeg, distanceNm } from './openMeteo';
 import { runwayWinds, seasonalRunways } from './wind';
 
 type At = { lat: number; lon: number };
@@ -186,4 +186,27 @@ export function runwayAlong(arr: AirportInfo, trackDeg: number | null, date = ne
   if (options.length === 0) return null;
   if (trackDeg == null) return options[0];
   return [...options].sort((a, b) => angle(a.headingDeg, trackDeg) - angle(b.headingDeg, trackDeg))[0];
+}
+
+/** A circuit point this near is reached, NM. */
+const CIRCUIT_REACHED_NM = 0.3;
+
+/**
+ * Which point of a circuit (circuitPattern) is next: on from `next` once it's reached, or passed abeam
+ * (a circuit is flown by eye, the turns rarely right over the points). The last, the threshold, stays.
+ */
+export function circuitNext(points: At[], next: number, at: At): number {
+  let i = Math.max(1, Math.min(next, points.length - 1));
+  while (i < points.length - 1) {
+    const from = points[i - 1], to = points[i];
+    const leg = distanceNm(from.lat, from.lon, to.lat, to.lon);
+    const d = distanceNm(at.lat, at.lon, to.lat, to.lon);
+    // How far along the leg, abeam: past its end is passed.
+    const k = Math.cos(((from.lat + to.lat) / 2) * Math.PI / 180);
+    const lx = (to.lon - from.lon) * k, ly = to.lat - from.lat, px = (at.lon - from.lon) * k, py = at.lat - from.lat;
+    const t = lx * lx + ly * ly > 0 ? (px * lx + py * ly) / (lx * lx + ly * ly) : 1;
+    if (d > CIRCUIT_REACHED_NM && (t < 1 || leg === 0)) break;
+    i++;
+  }
+  return i;
 }

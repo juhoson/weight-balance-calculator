@@ -36,7 +36,7 @@ test('a go-around: down low near the field, then climbing away without landing',
   r = step(r.watch, 120, 500);
   expect(r.goAround).toBeNull(); // not 100 ft above the lowest yet
   r = step(r.watch, 200, 600);
-  expect(r.goAround).toEqual({ field: 'ESXX', trackDeg: 190 });
+  expect(r.goAround).toEqual({ field: 'ESXX', trackDeg: 190 }); // in the air: no touch and go
   expect(r.watch.field).toBeNull();
 });
 
@@ -47,4 +47,22 @@ test('a landing or a takeoff is no go-around', () => {
   r = step(r.watch, 200, 800); // the next takeoff: never descended, so not watched
   r = step(r.watch, 400, 800);
   expect(r.goAround).toBeNull();
+});
+
+test('a touch and go: down onto the runway, rolling no slower than 37 kt, and away again', () => {
+  // Västerås, 12 Dec 2026: 57, 51, 44, 41, 37 then 47, 58, 65 kt, climbing.
+  let r = step(newApproachWatch(), 400, -500);
+  r = step(r.watch, 60, -400, 59);
+  for (const kt of [57, 51, 44, 41, 37, 40, 47, 58]) r = step(r.watch, 0, kt < 50 ? -50 : 0, kt);
+  expect(r.watch.field).toBe('ESXX');
+  r = step(r.watch, 60, 600, 65);
+  r = step(r.watch, 150, 700, 69);
+  expect(r.goAround?.field).toBe('ESXX');
+  expect(r.goAround?.touchAndGo).toBeDefined();
+});
+
+test('a full stop is no touch and go: below 30 kt it has landed', () => {
+  let r = step(newApproachWatch(), 400, -500);
+  for (const kt of [60, 45, 35, 25]) r = step(r.watch, 0, -50, kt);
+  expect(r.watch.field).toBeNull();
 });
