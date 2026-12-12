@@ -221,13 +221,15 @@ function runwayEnd(layout: AirportLayout, designator: string): { f: LayoutFeatur
 
 /** Stop this far short of a runway's centre line where no holding position is mapped, m (beyond half its width). */
 const HOLD_GUESS_M = 60;
+/** A holding position mapped this near a runway's threshold is the one for a takeoff from there, m. */
+const HOLD_NEAR_END_M = 300;
 
 /**
  * The route for a clearance from where the aircraft is: along the taxiways in order (each one entered
  * where it meets the one before), to the destination. Null when the map can't join them up.
  */
-export function taxiRoute(layout: AirportLayout, from: LatLon, clearance: TaxiClearance): TaxiRoute | null {
-  const r = taxiwayRoute(layout, from, clearance);
+export function taxiRoute(layout: AirportLayout, from: LatLon, clearance: TaxiClearance, options: RouteOptions = {}): TaxiRoute | null {
+  const r = taxiwayRoute(layout, from, clearance, options);
   const to = clearance.to;
   // A small field (a grass strip with no taxiways mapped, or none to the runway's end): along the runway
   // to its threshold, as one backtracks there. Also when on the runway already, away from that end.
@@ -289,20 +291,40 @@ function alongRunway(f: LayoutFeature, from: LatLon, to: LatLon): { points: LatL
   return { points, refs, lengthM };
 }
 
+export interface RouteOptions {
+  /** After the last taxiway named, on along any to the destination: for suggesting the rest of a clearance. */
+  open?: boolean;
+  /** Which way the aircraft is rolling (just landed): along the runway the other way costs RUNWAY_BACK times more. */
+  trackDeg?: number | null;
+}
+
+const RUNWAY_BACK = 10;
+
+/** Off the runway along it when no taxiway is named (just landed): this many times its length, so the first exit that serves is taken. */
+const RUNWAY_COST = 3;
+
 /** Along the taxiways (see taxiRoute). */
-function taxiwayRoute(layout: AirportLayout, from: LatLon, clearance: TaxiClearance): TaxiRoute | null {
+function taxiwayRoute(layout: AirportLayout, from: LatLon, clearance: TaxiClearance, options: RouteOptions = {}): TaxiRoute | null {
   const g = graphOf(layout);
   const via = clearance.via;
   if (g.at.length === 0) return null;
   // Layers: on the i-th taxiway of the clearance. The last layer is where it can end.
   // Layer 0: getting onto the first taxiway named, along any (from the runway just landed on, say);
-  // layer j: on the j-th taxiway named. Without any named, one layer: any taxiway.
-  const layers = via.length ? via.length + 1 : 1;
+  // layer j: on the j-th taxiway named; open, one more: along any after the last. Without any named,
+  // one layer: any taxiway.
+  const open = !!options.open && via.length > 0;
+  const layers = via.length ? via.length + 1 + (open ? 1 : 0) : 1;
   const n = g.at.length;
   const cost = new Float64Array(n * layers).fill(Infinity);
   const prev = new Int32Array(n * layers).fill(-1);
-  const allowed = (ref: string | null, layer: number) => ref == null || via.length === 0 || layer === 0 || ref === via[layer - 1];
-  const usable = (e: Edge, layer: number) => (e.runway ? layer === 0 && via.length > 0 : allowed(e.ref, layer));
+  const anyLayer = (layer: number) => via.length === 0 || layer === 0 || layer > via.length;
+  const allowed = (ref: string | null, layer: number) => ref == null || anyLayer(layer) || ref === via[layer - 1];
+  // On the runway (just landed), with no taxiway named: along it to an exit, but not when going to a
+  // runway (that's a backtrack: see taxiRoute).
+  const onRunway = layout.features.some(f => f.kind === 'runway' && f.points.length >= 2
+    && (nearestOn(from, f.points)?.m ?? Infinity) <= (f.widthM ?? 30) / 2 + 10);
+  const offRunway = via.length === 0 && onRunway && clearance.to?.kind !== 'runway';
+  const usable = (e: Edge, layer: number) => (e.runway ? (layer === 0 && via.length > 0) || offRunway : allowed(e.ref, layer));
   // Start: onto any point of the first taxiway (or any taxiway with none named), the nearer the better.
   const startOn = (i: number) => via.length === 0 || g.edges[i].some(e => e.ref === via[0]);
   const queue: Array<[number, number]> = [];
@@ -365,15 +387,27 @@ function taxiwayRoute(layout: AirportLayout, from: LatLon, clearance: TaxiCleara
       if (c + add < cost[t]) { cost[t] = c + add; prev[t] = s; push([cost[t], t]); }
     };
     for (const e of g.edges[i]) {
-      if (usable(e, layer)) relax(layer * n + e.to, e.m * (layer === 0 && via.length ? LEAD_COST : e.ref == null ? UNNAMED_COST : 1));
+      if (!usable(e, layer)) continue;
+      let k = e.runway && via.length === 0 ? RUNWAY_COST : layer === 0 && via.length ? LEAD_COST : e.ref == null ? UNNAMED_COST : 1;
+      // Rolling one way along the runway: turning back on it is a backtrack, the last thing to suggest.
+      if (e.runway && options.trackDeg != null) {
+        const turn = Math.abs((((bearing(g.at[i], g.at[e.to]) - options.trackDeg) % 360) + 540) % 360 - 180);
+        if (turn > 90) k *= RUNWAY_BACK;
+      }
+      relax(layer * n + e.to, e.m * k);
     }
-    // On to the next taxiway where this point is on it.
-    if (layer + 1 < layers && g.edges[i].some(e => e.ref === via[layer])) relax((layer + 1) * n + i, 0);
+    // On to the next taxiway where this point is on it; or, open, on along any from anywhere on the last.
+    if (layer + 1 < layers && (layer === via.length || g.edges[i].some(e => e.ref === via[layer]))) relax((layer + 1) * n + i, 0);
   }
 
   // Where to end: a cost for each point of the last layer, the cheapest reached wins.
   const last = (layers - 1) * n;
-  const reachable = (i: number) => Number.isFinite(cost[last + i]) && (via.length === 0 || g.edges[i].some(e => e.ref === via[via.length - 1]));
+  // On the last taxiway named; or at a holding position on an unnamed link off it (the way on to a
+  // runway's end, at Västerås, has no name on the map).
+  const holdPoints = layout.features.filter(f => f.kind === 'holding').flatMap(f => f.points);
+  const atMappedHold = (i: number) => g.edges[i].some(e => e.ref == null) && holdPoints.some(p => dist(g.at[i], p) <= STEP_M);
+  const reachable = (i: number) => Number.isFinite(cost[last + i])
+    && (via.length === 0 || open || g.edges[i].some(e => e.ref === via[via.length - 1]) || (clearance.to?.kind !== 'apron' && atMappedHold(i)));
   let end = -1, endName = 'the end of ' + (via[via.length - 1] ?? 'the taxiway');
   let stopAt: LatLon | null = null, holdGuessed = false;
   const pick = (score: (i: number) => number) => {
@@ -401,7 +435,11 @@ function taxiwayRoute(layout: AirportLayout, from: LatLon, clearance: TaxiCleara
     if (!rwy) return null;
     // Where the last taxiway reaches the runway, the one nearest its threshold.
     const toRunway = (i: number) => nearestOn(g.at[i], rwy.f.points)?.m ?? Infinity;
-    end = pick(i => (toRunway(i) < (rwy.f.widthM ?? 30) / 2 + 15 ? 0 : 1e6 + toRunway(i) * 100) + dist(g.at[i], rwy.threshold) + cost[last + i] * 0.05);
+    // Or at a holding position mapped near its threshold (Västerås's are beyond the runway's ends): there, first.
+    const holdsNear = holdings.map(holdAt).filter(p => dist(p, rwy.threshold) <= HOLD_NEAR_END_M);
+    const atHold = (i: number) => holdsNear.some(p => dist(g.at[i], p) <= STEP_M);
+    end = pick(i => (atHold(i) ? -HOLD_NEAR_END_M : toRunway(i) < (rwy.f.widthM ?? 30) / 2 + 15 ? 0 : 1e6 + toRunway(i) * 100)
+      + dist(g.at[i], rwy.threshold) + cost[last + i] * 0.05);
     endName = `holding point RWY ${to.runway}`;
   } else if (to?.kind === 'apron') {
     const all = layout.features.filter(f => f.kind === 'apron' && f.points.length >= 3);
@@ -617,4 +655,109 @@ export function demoParking(layout: AirportLayout, near: LatLon, apronRef?: stri
   const middle: LatLon = [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
   const lines = layout.features.filter(f => f.kind === 'taxiway').flatMap(f => f.points as LatLon[]).filter(p => pointInPolygon(p, ring));
   return lines.length ? lines.reduce((a, b) => (dist(a, middle) <= dist(b, middle) ? a : b)) : middle;
+}
+
+// ---- Suggesting a clearance, and putting what's tapped where it fits.
+
+/** Runs shorter than this along a taxiway are crossing it at a junction, not taxiing on it, m. */
+const CROSSING_M = 12;
+
+/** The taxiways a route is on, in order, as a clearance names them (no runway, no unnamed links, no mere crossings). */
+export function namedVia(route: TaxiRoute): string[] {
+  const runs: Array<{ ref: string; m: number }> = [];
+  route.refs.forEach((ref, k) => {
+    if (!ref || ref.startsWith('RWY')) return;
+    const m = dist(route.points[k], route.points[k + 1]);
+    const last = runs[runs.length - 1];
+    if (last?.ref === ref) last.m += m; else runs.push({ ref, m });
+  });
+  const kept = runs.filter(r => r.m >= CROSSING_M || runs.length === 1).map(r => r.ref);
+  return kept.filter((r, i) => r !== kept[i - 1]);
+}
+
+/** Whether a route gets where the clearance says: onto (or right by) the apron, to the holding point, short of the runway. */
+export function reaches(layout: AirportLayout, route: TaxiRoute, to: TaxiDestination | null): boolean {
+  if (!to) return true;
+  const end = route.points[route.points.length - 1];
+  if (to.kind === 'apron') {
+    const aprons = layout.features.filter(f => (f.kind === 'apron' || (!to.ref && f.kind === 'hangar')) && f.points.length >= 3
+      && (!to.ref || apronName(f.ref) === to.ref));
+    return aprons.some(a => pointInPolygon(end, a.points) || (nearestOn(end, a.points)?.m ?? Infinity) <= 40);
+  }
+  if (to.kind === 'hold') {
+    const h = layout.features.find(f => f.kind === 'holding' && holdName(f.ref) === to.name);
+    return !!h && h.points.some(p => dist(p, end) <= 30);
+  }
+  if (route.backtrack) return true;
+  const rwy = runwayEnd(layout, to.runway);
+  // Short of the runway, or at a holding position mapped on the way to it (beyond its end, at Västerås).
+  const atHold = layout.features.some(f => f.kind === 'holding' && f.points.some(p => dist(p, end) <= 30));
+  return !!rwy && (atHold || (nearestOn(end, rwy.f.points)?.m ?? Infinity) <= (rwy.f.widthM ?? 30) / 2 + HOLD_GUESS_M + 40);
+}
+
+export interface Suggestion {
+  /** The whole clearance's taxiways, in order: those given, with what's missing added where it goes. */
+  via: string[];
+  /** Of those, the ones not given. */
+  added: string[];
+  route: TaxiRoute;
+}
+
+/**
+ * The way to the destination along the taxiways given (in their order) and on along any other where
+ * they don't get there: the shortest, named as a clearance would be. Null without a destination, or
+ * when none gets there.
+ */
+export function suggestClearance(layout: AirportLayout, from: LatLon, clearance: TaxiClearance, options: RouteOptions = {}): Suggestion | null {
+  if (!clearance.to) return null;
+  // As given, when that gets there (with any taxiway it takes to get onto the first); else on along others.
+  const given = clearance.via.length ? taxiRoute(layout, from, clearance, options) : null;
+  const open = given && reaches(layout, given, clearance.to) ? given : taxiRoute(layout, from, clearance, { ...options, open: true });
+  if (!open || !reaches(layout, open, clearance.to)) return null;
+  const via = namedVia(open);
+  // The ones given are in it, in their order; the rest are the suggestion.
+  let k = 0;
+  const added = via.filter(t => {
+    if (k < clearance.via.length && t === clearance.via[k]) { k++; return false; }
+    return true;
+  });
+  if (k < clearance.via.length) return null; // the shortest way skips one given: not this
+  const route = taxiRoute(layout, from, { ...clearance, via }, options);
+  return route && reaches(layout, route, clearance.to) ? { via, added, route } : { via, added, route: open };
+}
+
+/**
+ * Where a taxiway tapped goes in the clearance: at the place in the order that makes the way there
+ * work and shortest (one forgotten in the middle goes in the middle); at the end when nowhere is better.
+ */
+export function placeTaxiway(layout: AirportLayout, from: LatLon, clearance: TaxiClearance, taxiway: string, options: RouteOptions = {}): string[] {
+  const via = clearance.via;
+  let best: { via: string[]; score: number } = { via: [...via, taxiway], score: Infinity };
+  for (let i = via.length; i >= 0; i--) {
+    const next = [...via.slice(0, i), taxiway, ...via.slice(i)];
+    if (next.some((t, j) => t === next[j - 1])) continue;
+    const r = taxiRoute(layout, from, { ...clearance, via: next }, options);
+    if (!r) continue;
+    // Getting there first, then the shortest; the end of the list when it's no worse.
+    const score = (reaches(layout, r, clearance.to) ? 0 : 1e7) + r.lengthM;
+    if (score < best.score - 1) best = { via: next, score };
+  }
+  return best.via;
+}
+
+/** A clearance as words again, taxiways then where to ("B A APRON 4"). */
+export function clearanceWords(via: string[], to: TaxiDestination | null): string {
+  const end = !to ? '' : to.kind === 'runway' ? `HP RWY ${to.runway}` : to.kind === 'hold' ? `HP ${to.name}` : to.ref ? `APRON ${to.ref}` : 'APRON';
+  return [...via, end].filter(Boolean).join(' ');
+}
+
+/** The field's taxiways by how far each is from here, nearest first, m. */
+export function taxiwaysByDistance(layout: AirportLayout, from: LatLon): Array<{ name: string; m: number }> {
+  const near = new Map<string, number>();
+  layout.features.filter(f => f.kind === 'taxiway' && f.points.length >= 2).forEach(f => {
+    const name = taxiwayName(f.ref);
+    const m = nearestOn(from, f.points)?.m;
+    if (name && m != null && m < (near.get(name) ?? Infinity)) near.set(name, m);
+  });
+  return Array.from(near, ([name, m]) => ({ name, m })).sort((a, b) => a.m - b.m);
 }

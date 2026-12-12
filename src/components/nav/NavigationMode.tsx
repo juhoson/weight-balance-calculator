@@ -2282,6 +2282,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <TaxiClearance code={taxiField?.code ?? taxi?.code ?? ''}
               layout={(taxiField?.layout ?? (taxi ? layouts[taxi.code] : null)) as AirportLayout}
               from={[fix.lat, fix.lon]} current={taxi?.text ?? null}
+              trackDeg={(fix.speedKt ?? 0) >= 5 ? fix.trackDeg : null}
               suggested={blockLog.landingAt != null || (trip && taxiField?.code === trip.arrival.code && taxiField?.code !== trip.departure.code)
                 ? parkAt : takeoff ? `HP RWY ${takeoff.runway}` : parkAt}
               onShow={(text, route) => { setTaxi({ code: taxiField?.code ?? taxi?.code ?? '', text, route }); setFollow(true); setSheet(null); }}

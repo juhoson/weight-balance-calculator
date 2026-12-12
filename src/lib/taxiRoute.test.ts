@@ -1,5 +1,5 @@
 import { type AirportLayout, layoutRunway, sameRunwayEnd } from './airportLayout';
-import { apronChoices, arrivalApron, demoClearance, demoParking, parseClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
+import { apronChoices, arrivalApron, clearanceWords, demoClearance, demoParking, parseClearance, placeTaxiway, reaches, suggestClearance, taxiProgress, taxiRoute, taxiSeen, taxiwayName, type LatLon } from './taxiRoute';
 import esow from './__fixtures__/layout-ESOW.json';
 import essb from './__fixtures__/layout-ESSB.json';
 import kopingLayout from './__fixtures__/layout-ESVQ.json';
@@ -237,4 +237,34 @@ it('a taxiway named with a description, not a designator, is unnamed (Kalmar\'s 
   expect(taxiwayName('Taxiway A10')).toBe('A10');
   expect(taxiwayName('y4')).toBe('Y4');
   expect(taxiwayName('TURNING POINT')).toBeNull();
+});
+
+describe('suggesting a clearance, and placing what is tapped (ESOW)', () => {
+  const L = ESOW;
+  const apron4: LatLon = [59.5878, 16.6262];
+  // On runway 01 after landing, rolling north: before the B exit, and past it.
+  const beforeB: LatLon = [59.58358, 16.63132], pastB: LatLon = [59.58867, 16.63339];
+  const via = (from: LatLon, words: string, trackDeg?: number) => suggestClearance(L, from, parseClearance(words, L), { trackDeg })?.via.join(' ');
+
+  it('just landed: off the runway at the exit ahead, along the taxiways to the apron (not to its nearest corner)', () => {
+    expect(via(beforeB, 'APRON 4', 12)).toBe('B A');
+    expect(via(pastB, 'APRON 4', 12)).toBe('C A');
+    const r = suggestClearance(L, pastB, parseClearance('APRON 4', L), { trackDeg: 12 });
+    expect(r && reaches(L, r.route, { kind: 'apron', ref: '4' })).toBe(true);
+    expect(r?.route.lengthM).toBeGreaterThan(300);
+  });
+
+  it('taxiing out: to the holding points at the runway ends, and what is missing from a clearance', () => {
+    expect(via(apron4, 'HP RWY 01')).toBe('A');
+    expect(via(apron4, 'HP RWY 19')).toBe('A F');
+    const c = suggestClearance(L, apron4, parseClearance('C HP RWY 19', L));
+    expect(c?.via).toEqual(['A', 'C']);
+    expect(c?.added).toEqual(['A']);
+  });
+
+  it('a taxiway tapped goes in where it makes the way work', () => {
+    expect(placeTaxiway(L, apron4, parseClearance('C HP RWY 19', L), 'A')).toEqual(['A', 'C']);
+    expect(placeTaxiway(L, apron4, parseClearance('A HP RWY 19', L), 'C')).toEqual(['A', 'C']);
+    expect(clearanceWords(['A', 'C'], { kind: 'apron', ref: '4' })).toBe('A C APRON 4');
+  });
 });
