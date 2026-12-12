@@ -79,3 +79,55 @@ export function relativeAltText(t: Pick<TrafficNear, 'dAltFt' | 'vsFpm'>): strin
 
 /** "SE-MFY", "SAS488", or the ICAO address. */
 export const trafficName = (t: Traffic) => t.registration ?? t.callsign ?? t.hex.toUpperCase();
+
+/**
+ * Our own aircraft in the traffic feed (its transponder is seen too, a few seconds old): never a
+ * warning. Known by the registration the flight was planned with (in its registration or callsign,
+ * "SE-KMI" and "SEKMI" the same); without one, or when the transponder sends something else, by
+ * flying with us: within OWN_NM and OWN_FT, on our track and speed, OWN_SEEN times running. Once
+ * known, its address is left out for the rest of the flight.
+ */
+export interface OwnshipState {
+  hex: string | null;
+  /** Each candidate's address, and how many times running it has flown with us. */
+  runs: Record<string, number>;
+}
+
+export const newOwnship = (): OwnshipState => ({ hex: null, runs: {} });
+
+/** How close, how much above or below (GPS against pressure altitude can differ this much), how alike. */
+const OWN_NM = 0.15, OWN_FT = 300, OWN_TRACK_DEG = 30, OWN_KT = 20;
+/** This many traffic updates running (each a few seconds apart). */
+export const OWN_SEEN = 3;
+
+const plain = (s: string | null | undefined) => (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Whether this is the aircraft the flight was planned with, by its registration or callsign. */
+export function isOwnRegistration(t: Traffic, registration: string | null | undefined): boolean {
+  const own = plain(registration);
+  return own.length >= 3 && (plain(t.registration) === own || plain(t.callsign) === own);
+}
+
+/** After one more traffic update: which of them is us, if any. */
+export function nextOwnship(state: OwnshipState, own: Own, list: Traffic[], registration?: string | null): OwnshipState {
+  if (state.hex) return state;
+  const named = list.find(t => isOwnRegistration(t, registration));
+  if (named) return { hex: named.hex, runs: {} };
+  const runs: Record<string, number> = {};
+  for (const t of list) {
+    if (t.onGround || own.trackDeg == null || own.speedKt == null || t.trackDeg == null || t.gsKt == null) continue;
+    const { nm } = bearingDistance(own, t);
+    const dAlt = t.altFt != null && own.altFt != null ? Math.abs(t.altFt - own.altFt) : null;
+    const dTrack = Math.abs((((t.trackDeg - own.trackDeg) % 360) + 540) % 360 - 180);
+    if (nm <= OWN_NM && dAlt != null && dAlt <= OWN_FT && dTrack <= OWN_TRACK_DEG && Math.abs(t.gsKt - own.speedKt) <= OWN_KT) {
+      runs[t.hex] = (state.runs[t.hex] ?? 0) + 1;
+      if (runs[t.hex] >= OWN_SEEN) return { hex: t.hex, runs: {} };
+    }
+  }
+  return { hex: null, runs };
+}
+
+/** The traffic without us. */
+export function withoutOwnship(list: Traffic[], state: OwnshipState, registration?: string | null): Traffic[] {
+  return list.filter(t => t.hex !== state.hex && !isOwnRegistration(t, registration));
+}

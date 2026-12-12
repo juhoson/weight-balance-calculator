@@ -36,7 +36,7 @@ import type { RoutePosition } from '../../lib/openMeteo';
 import { GENERIC_EMERGENCY_CHECKLIST, MAYDAY_CALL } from '../../lib/emergencyChecklist';
 import { fullScreen, isNative, keepScreenOn, vibrateWarning, watchPosition } from '../../lib/native';
 import { cachedTileLayer } from '../../lib/tileCache';
-import { relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, trafficNear } from '../../lib/traffic';
+import { newOwnship, nextOwnship, relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, trafficNear, withoutOwnship } from '../../lib/traffic';
 import { ageText, othersNear, relativeHundreds, useActiveGroup } from '../../lib/groupFlight';
 import { useGroupPositions } from '../../lib/useGroupPositions';
 import { departureClimbLabel, DEPARTURE_TURN_FT, runwayEndFor } from '../../lib/departure';
@@ -1087,6 +1087,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }, [fix]);
   const [trafficList, setTrafficList] = React.useState<Traffic[] | null>(null);
   const [trafficFailed, setTrafficFailed] = React.useState(false);
+  const ownship = React.useRef(newOwnship());
   const fixRef = React.useRef<Fix | null>(null);
   fixRef.current = fix;
   const hasFix = fix != null;
@@ -1098,7 +1099,13 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       const f = fixRef.current;
       if (!f) return;
       fetchTraffic(f.lat, f.lon, TRAFFIC_RANGE_NM).then(
-        list => { if (live) { setTrafficList(list); setTrafficFailed(false); } },
+        list => {
+          if (!live) return;
+          // Our own transponder is in the feed too: found (by registration, or flying with us) and left out.
+          ownship.current = nextOwnship(ownship.current, fixRef.current ?? f, list, registrationRef.current);
+          setTrafficList(withoutOwnship(list, ownship.current, registrationRef.current));
+          setTrafficFailed(false);
+        },
         () => { if (live) setTrafficFailed(true); });
     };
     ask();
