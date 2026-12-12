@@ -834,3 +834,27 @@ test('taxiing at a field with its layout: the airport map only, the horizon back
   await at(60);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Main view: horizon' })).toBeEnabled());
 });
+
+test('before the takeoff: the departure QNH, from the nearest METAR where the field has none', async () => {
+  localStorage.clear();
+  let tick: PositionCallback = () => undefined;
+  const watchPosition = jest.fn((ok: PositionCallback) => { tick = ok; return 1; });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch: jest.fn() } });
+  // Johannesberg (ESSX) has no METAR: Västerås's, 5 NM off.
+  const withQnh = { ...trip, points: [{ role: 'DEPARTURE', airportCode: 'ESSX', alongTrackNm: 0, taf: null,
+    station: { code: 'ESOW', name: 'Västerås', distanceNm: 5 },
+    metar: { station: 'ESOW', raw: 'ESOW 120750Z 33012KT 9999 FEW030 02/M01 Q1008', observedAt: '2026-12-12T07:50:00Z', qnhHpa: 1008 } }] } as unknown as RouteWeather;
+  await settled(<NavigationMode trip={withQnh} airspaces={[]} reportingPoints={[]} swedenControl={[]} bestGlideKt={73}
+    cruiseKt={110} cruiseAltFt={3500} signedIn onClose={jest.fn()}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  await waitFor(() => expect(watchPosition).toHaveBeenCalled());
+  const at = (i: number, ms: number) => act(() => tick({ timestamp: 1_000_000 + i * 2_000,
+    coords: { latitude: 59.58 + i * 0.001, longitude: 16.50, altitude: 20, speed: ms, heading: 50, accuracy: 5 } } as GeolocationPosition));
+  at(0, 0);
+  const qnh = await screen.findByRole('status', { name: 'Set QNH' });
+  expect(qnh).toHaveTextContent('SET QNH 1008');
+  expect(qnh).toHaveTextContent('ESOW METAR 07:50Z');
+  // The takeoff roll: gone (Set, or airborne).
+  for (let i = 1; i < 8; i++) at(i, 30);
+  await waitFor(() => expect(screen.queryByRole('status', { name: 'Set QNH' })).toBeNull());
+});

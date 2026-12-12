@@ -236,27 +236,39 @@ const eyeOf = (f: Fix | null) => (f && f.altFt != null && f.trackDeg != null ? {
 /** A landing spot's short name, as a direct-to's. */
 const SPOT_CODE = { runway: 'STRIP', field: 'FIELD', ice: 'ICE', water: 'WATER' } as const;
 
+const WAKE_AGAIN_MS = 30_000;
+
 /** Keeps the screen on while the mode is open (where the browser can). */
 function useWakeLock(active: boolean): void {
   React.useEffect(() => {
     if (!active) return;
     if (isNative()) {
+      // iOS can let it go (back from the background, Control Center, a call): asked again, now and then.
       keepScreenOn(true);
-      return () => { keepScreenOn(false); };
+      const again = () => { if (document.visibilityState === 'visible') keepScreenOn(true); };
+      const id = setInterval(again, WAKE_AGAIN_MS);
+      document.addEventListener('visibilitychange', again);
+      return () => { clearInterval(id); document.removeEventListener('visibilitychange', again); keepScreenOn(false); };
     }
     if (!('wakeLock' in navigator)) return;
     let lock: { release: () => Promise<void> } | null = null;
     let live = true;
+    let asking = false;
     const ask = () => {
+      if (asking) return;
+      asking = true;
       (navigator as Navigator & { wakeLock: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } })
-        .wakeLock.request('screen').then(l => { if (live) lock = l; else l.release().catch(() => undefined); }, () => undefined);
+        .wakeLock.request('screen').then(l => { asking = false; if (live) lock = l; else l.release().catch(() => undefined); },
+          () => { asking = false; });
     };
     ask();
-    // The lock goes when the page is hidden; ask again when it's back.
-    const again = () => { if (document.visibilityState === 'visible') ask(); };
+    // The lock goes when the page is hidden, or when the browser lets it go (low battery): asked again.
+    const again = () => { if (document.visibilityState === 'visible' && (!lock || (lock as { released?: boolean }).released)) ask(); };
     document.addEventListener('visibilitychange', again);
+    const id = setInterval(again, WAKE_AGAIN_MS);
     return () => {
       live = false;
+      clearInterval(id);
       document.removeEventListener('visibilitychange', again);
       lock?.release().catch(() => undefined);
     };
@@ -1343,6 +1355,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // The wind on the runway in use: a tailwind or a crosswind beyond the aircraft's, before the takeoff
   // (the cleared runway may not be the wind's) and on the way in.
   const departureMetar = trip?.points?.find(p => p.role === 'DEPARTURE')?.metar ?? null;
+  // Before the takeoff: the departure's QNH (its own METAR's, or the nearest station's), to set.
+  const departureQnhDue = !!fix && departureMetar?.qnhHpa != null && (blockLog.phase === 'parked' || blockLog.phase === 'taxi-out');
+  const [departureQnhSet, setDepartureQnhSet] = React.useState(false);
   const ageOf = (m: typeof arrivalMetar) => (m?.observedAt && fix ? (fix.at - Date.parse(m.observedAt)) / 60_000 : null);
   const departureWind = (runway: string) => {
     const end = runwayEndFor(trip?.departure.runways ?? [], runway);
@@ -2077,13 +2092,17 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <button type="button" className="ml-auto rounded bg-amber-800/60 px-2 py-0.5 text-xs font-semibold" onClick={() => setDaylightSeen(daylight.kind)}>OK</button>
           </div>
         )}
-        {qnhDue && !qnhSet && arrivalMetar && (
-          <div role="status" aria-label="Set QNH" className="order-2 flex flex-wrap items-center gap-x-2 bg-slate-700 px-3 py-1 text-sm">
-            <span className="font-bold tabular-nums">SET QNH {arrivalMetar.qnhHpa}</span>
-            <span className="text-xs text-slate-300">{arrivalMetar.station} METAR{arrivalMetar.observedAt ? ` ${new Date(arrivalMetar.observedAt).toISOString().slice(11, 16)}Z` : ''}</span>
-            <button type="button" className="ml-auto rounded bg-slate-600 px-2 py-0.5 text-xs font-semibold" onClick={() => setQnhSet(true)}>Set</button>
+        {([
+          [qnhDue && !qnhSet ? arrivalMetar : null, () => setQnhSet(true)],
+          [departureQnhDue && !departureQnhSet ? departureMetar : null, () => setDepartureQnhSet(true)],
+        ] as const).map(([m, set]) => m && (
+          <div key={m === arrivalMetar ? 'arrival' : 'departure'} role="status" aria-label="Set QNH" data-testid="set-qnh"
+            className="order-2 flex flex-wrap items-center gap-x-2 bg-slate-700 px-3 py-1 text-sm">
+            <span className="font-bold tabular-nums">SET QNH {m.qnhHpa}</span>
+            <span className="text-xs text-slate-300">{m.station} METAR{m.observedAt ? ` ${new Date(m.observedAt).toISOString().slice(11, 16)}Z` : ''}</span>
+            <button type="button" className="ml-auto rounded bg-slate-600 px-2 py-0.5 text-xs font-semibold" onClick={set}>Set</button>
           </div>
-        )}
+        ))}
         {takeoff && takeoffWind && (
           <div role={takeoffWind.level === 'warning' ? 'alert' : 'status'} aria-label="Takeoff wind" data-testid="takeoff-wind"
             className={`order-2 px-3 py-1 text-sm font-semibold text-white ${takeoffWind.level === 'warning' ? 'bg-red-700' : 'bg-amber-600'}`}>
