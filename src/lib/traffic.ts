@@ -102,20 +102,26 @@ export const OWN_SEEN = 3;
 
 const plain = (s: string | null | undefined) => (s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/** Our names: the registration planned with, and the call sign we fly together with. */
+type OwnNames = string | null | undefined | (string | null | undefined)[];
+
 /** Whether this is the aircraft the flight was planned with, by its registration or callsign. */
-export function isOwnRegistration(t: Traffic, registration: string | null | undefined): boolean {
-  const own = plain(registration);
-  return own.length >= 3 && (plain(t.registration) === own || plain(t.callsign) === own);
+export function isOwnRegistration(t: Traffic, names: OwnNames): boolean {
+  return (Array.isArray(names) ? names : [names]).some(n => {
+    const own = plain(n);
+    return own.length >= 3 && (plain(t.registration) === own || plain(t.callsign) === own);
+  });
 }
 
 /** After one more traffic update: which of them is us, if any. */
-export function nextOwnship(state: OwnshipState, own: Own, list: Traffic[], registration?: string | null): OwnshipState {
+export function nextOwnship(state: OwnshipState, own: Own, list: Traffic[], registration?: OwnNames, notUs: ReadonlySet<string> = new Set()): OwnshipState {
   if (state.hex) return state;
   const named = list.find(t => isOwnRegistration(t, registration));
   if (named) return { hex: named.hex, runs: {} };
   const runs: Record<string, number> = {};
   for (const t of list) {
-    if (t.onGround || own.trackDeg == null || own.speedKt == null || t.trackDeg == null || t.gsKt == null) continue;
+    // Another of a group flying with us (see groupFlight) is not us, however close.
+    if (notUs.has(t.hex) || t.onGround || own.trackDeg == null || own.speedKt == null || t.trackDeg == null || t.gsKt == null) continue;
     const { nm } = bearingDistance(own, t);
     const dAlt = t.altFt != null && own.altFt != null ? Math.abs(t.altFt - own.altFt) : null;
     const dTrack = Math.abs((((t.trackDeg - own.trackDeg) % 360) + 540) % 360 - 180);
@@ -128,6 +134,6 @@ export function nextOwnship(state: OwnshipState, own: Own, list: Traffic[], regi
 }
 
 /** The traffic without us. */
-export function withoutOwnship(list: Traffic[], state: OwnshipState, registration?: string | null): Traffic[] {
+export function withoutOwnship(list: Traffic[], state: OwnshipState, registration?: OwnNames): Traffic[] {
   return list.filter(t => t.hex !== state.hex && !isOwnRegistration(t, registration));
 }

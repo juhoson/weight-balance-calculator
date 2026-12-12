@@ -37,7 +37,7 @@ import { GENERIC_EMERGENCY_CHECKLIST, MAYDAY_CALL } from '../../lib/emergencyChe
 import { fullScreen, isNative, keepScreenOn, vibrateWarning, watchPosition } from '../../lib/native';
 import { cachedTileLayer } from '../../lib/tileCache';
 import { newOwnship, nextOwnship, relativeAltText, TRAFFIC_ALERT_FT, TRAFFIC_RANGE_NM, trafficName, trafficNear, withoutOwnship } from '../../lib/traffic';
-import { ageText, othersNear, relativeHundreds, useActiveGroup } from '../../lib/groupFlight';
+import { ageText, newGroupPairing, nextGroupPairing, othersNear, relativeHundreds, useActiveGroup, withTrafficPositions } from '../../lib/groupFlight';
 import { useGroupPositions } from '../../lib/useGroupPositions';
 import { departureClimbLabel, DEPARTURE_TURN_FT, runwayEndFor } from '../../lib/departure';
 import { useDeparturePlan } from '../../lib/useDeparturePlan';
@@ -1091,6 +1091,15 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const fixRef = React.useRef<Fix | null>(null);
   fixRef.current = fix;
   const hasFix = fix != null;
+  // Flying together: our position sent, the others' shown (not in the demo, which only looks). Awareness
+  // only: no warnings from them, their positions as old as their last connection, or their transponder's.
+  const group = useActiveGroup();
+  const { members: groupMembers, failed: groupFailed } = useGroupPositions(group, fixRef, started === 'gps' && hasFix, !!started && signedIn);
+  const groupRef = React.useRef({ group, members: groupMembers });
+  groupRef.current = { group, members: groupMembers };
+  const pairing = React.useRef(newGroupPairing());
+  /** The others' transponders, by call sign: they're group members, not traffic. */
+  const [groupTraffic, setGroupTraffic] = React.useState<Record<string, Traffic>>({});
   React.useEffect(() => {
     // From the first position on (not before: it's asked around the aircraft).
     if (!started || !hasFix) return;
@@ -1102,8 +1111,20 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         list => {
           if (!live) return;
           // Our own transponder is in the feed too: found (by registration, or flying with us) and left out.
-          ownship.current = nextOwnship(ownship.current, fixRef.current ?? f, list, registrationRef.current);
-          setTrafficList(withoutOwnship(list, ownship.current, registrationRef.current));
+          // So are the others' flying together with us: shown as them (see groupFlight).
+          const g = groupRef.current;
+          const names = [registrationRef.current, g.group?.callSign];
+          pairing.current = g.group ? nextGroupPairing(pairing.current, g.members ?? [], withoutOwnship(list, ownship.current, names), fixRef.current ?? f) : newGroupPairing();
+          const paired = new Set(Object.values(pairing.current.pairs));
+          ownship.current = nextOwnship(ownship.current, fixRef.current ?? f, list, names, paired);
+          const rest = withoutOwnship(list, ownship.current, names);
+          const theirs: Record<string, Traffic> = {};
+          Object.entries(pairing.current.pairs).forEach(([callSign, hex]) => {
+            const t = rest.find(x => x.hex === hex);
+            if (t) theirs[callSign] = t;
+          });
+          setGroupTraffic(theirs);
+          setTrafficList(rest.filter(t => !paired.has(t.hex)));
           setTrafficFailed(false);
         },
         () => { if (live) setTrafficFailed(true); });
@@ -1130,11 +1151,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         .addTo(layer);
     });
   }, [traffic, showTraffic]);
-  // Flying together: our position sent, the others' shown (not in the demo, which only looks). Awareness
-  // only: no warnings from them, their positions as old as their last connection.
-  const group = useActiveGroup();
-  const { members: groupMembers, failed: groupFailed } = useGroupPositions(group, fixRef, started === 'gps' && hasFix, !!started && signedIn);
-  const groupOthers = React.useMemo(() => othersNear(fix, groupMembers ?? []), [fix, groupMembers]);
+  const groupOthers = React.useMemo(() => othersNear(fix, withTrafficPositions(groupMembers ?? [], groupTraffic)), [fix, groupMembers, groupTraffic]);
   React.useEffect(() => {
     const layer = groupLayer.current;
     layer.clearLayers();
