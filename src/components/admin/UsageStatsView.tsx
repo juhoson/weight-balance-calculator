@@ -192,6 +192,45 @@ const UsageStatsView: React.FC = () => {
         </CardContent>
       </Card>
 
+      <Card data-testid="usage-sources">
+        <CardHeader className="pb-2"><CardTitle className="text-base">QR codes and links</CardTitle></CardHeader>
+        <CardContent className="overflow-x-auto">
+          {(stats.sources ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">No visits to flightplanningtool.com/app in the last 30 days.</p>
+          ) : (
+            <table className="w-full text-sm tabular-nums">
+              <thead>
+                <tr className="text-left text-xs text-muted-foreground">
+                  <th className="py-1 pr-4 font-medium">Source</th>
+                  {[1, 7, 30].map(d => <th key={d} className="py-1 pr-4 text-right font-medium">{PERIOD_NAMES[d]}<br/>people / visits</th>)}
+                  <th className="py-1 pr-4 text-right font-medium">30 days by platform<br/>people</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...(stats.sources ?? [])].sort((a, b) => (b.periods['30']?.people ?? 0) - (a.periods['30']?.people ?? 0)).map(src => (
+                  <tr key={src.source} className="border-t">
+                    <td className="py-1 pr-4">{src.source === 'untagged' ? <span className="text-muted-foreground">untagged</span> : src.source}</td>
+                    {[1, 7, 30].map(d => {
+                      const c = src.periods[String(d)] ?? ZERO;
+                      return <td key={d} className="py-1 pr-4 text-right">{n(c.people)} / {n(c.uses)}</td>;
+                    })}
+                    <td className="py-1 pr-4 text-right text-xs text-muted-foreground">
+                      {PLATFORMS.map(pl => ({ ...pl, c: src.platforms[pl.key] })).filter(pl => pl.c && pl.c.people > 0)
+                        .map(pl => `${pl.name} ${n(pl.c?.people ?? 0)}`).join(' · ')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">
+            Scans of flightplanningtool.com/app, which goes on to the App Store, Google Play or the homepage. Tag a link
+            with ?src=name (letters, digits, dashes) to tell them apart: flightplanningtool.com/app?src=hff. Untagged: the
+            QR codes and links without one, among them the posters printed before tagging.
+          </p>
+        </CardContent>
+      </Card>
+
       <p className="text-xs text-muted-foreground">
         Counted on our own server, apps included. Signed-in people are counted once over any period;
         someone not signed in counts once a day (a key that changes every day, from which nothing about

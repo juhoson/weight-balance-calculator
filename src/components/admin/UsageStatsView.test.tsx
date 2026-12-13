@@ -51,3 +51,21 @@ test('the Statistics tab is only for site admins', async () => {
   fireEvent.click(screen.getByRole('tab', { name: 'Statistics' }));
   expect(await screen.findByTestId('usage-period-7')).toBeInTheDocument();
 });
+
+test('QR codes and links by source, the most visited first', async () => {
+  (fetchUsageStats as jest.Mock).mockResolvedValue({
+    ...stats,
+    sources: [
+      { source: 'untagged', periods: { 30: { people: 2, uses: 2, signedIn: 0 } }, platforms: { ios: { people: 2, uses: 2, signedIn: 0 } } },
+      { source: 'hff', periods: { 1: { people: 1, uses: 1, signedIn: 0 }, 7: { people: 4, uses: 5, signedIn: 0 }, 30: { people: 4, uses: 5, signedIn: 0 } },
+        platforms: { ios: { people: 3, uses: 4, signedIn: 0 }, android: { people: 1, uses: 1, signedIn: 0 } } },
+    ],
+  });
+  render(<UsageStatsView/>);
+  const table = await screen.findByTestId('usage-sources');
+  const rows = within(table).getAllByRole('row');
+  expect(rows[1]).toHaveTextContent('hff');
+  expect(within(rows[1]).getAllByText('4 / 5')).toHaveLength(2);
+  expect(within(rows[1]).getByText('iOS 3 · Android 1')).toBeInTheDocument();
+  expect(rows[2]).toHaveTextContent('untagged');
+});
