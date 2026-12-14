@@ -68,7 +68,7 @@ import {
 } from '../../lib/navigation';
 import { toMagnetic, variationAt } from '../../lib/enroute';
 import { distanceNm, type Forecast, forecastAt, fromOf, snowNow, speedOf, type Wind, windNow } from '../../lib/openMeteo';
-import { CAUTION_AGL_FT, groundUnder, LOW_AGL_FT } from '../../lib/heightAboveGround';
+import { CAUTION_AGL_FT, groundEstimate, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
 import { alongRunway, endAlong, type HorizonRunway, horizonRunwayOf, runwayAxis, runwayPicture, touchdownZoneEndM, WIND_SHOWN_KT, windOnRunway } from '../../lib/horizonRunway';
 import { flightDirector, verticalPlan } from '../../lib/flightDirector';
@@ -1591,7 +1591,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const nearGround = useGroundNear(started ? fix : null);
   const aglFt = React.useMemo(() => {
     if (fix?.altFt == null) return null;
-    const under = groundUnder(fix, offRoute(fineRoute, fix), ground, nearGround) ?? groundUnder(fix, null, null, terrain);
+    // The best estimate, not the highest ground around (that is for the warnings): the readout is a height.
+    const under = groundEstimate(fix, offRoute(fineRoute, fix), ground, nearGround) ?? groundEstimate(fix, null, null, terrain);
     return under == null ? null : Math.max(0, Math.floor((fix.altFt - under) / 50) * 50);
   }, [fix, fineRoute, ground, nearGround, terrain]);
   // Low is expected at an airfield: no colours there.

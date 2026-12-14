@@ -1,4 +1,4 @@
-import { groundUnder, heightsAlong, lowestHeight, lowStretches } from './heightAboveGround';
+import { groundEstimate, groundUnder, heightsAlong, lowestHeight, lowStretches } from './heightAboveGround';
 
 const flat = (n: number, at: (nm: number) => number) => Array.from({ length: n + 1 }, (_, nm) => ({ nm, ft: at(nm) }));
 const level = [{ nm: 0, ft: 3000 }, { nm: 40, ft: 3000 }];
@@ -35,4 +35,17 @@ test('in flight: the highest ground around, or nothing where the samples are far
   expect(groundUnder(here, null, null, grid)).toBe(900);
   expect(groundUnder(here, null, null, { ...grid, dLat: 5 / 60 })).toBeNull();
   expect(groundUnder(here, null, null, { ...grid, ft: [100, NaN, 900, 300] })).toBeNull();
+});
+
+test('for the readout: the ground as best known, between the samples, not the highest around', () => {
+  const profile = flat(10, nm => (nm === 6 ? 2000 : 100));
+  const here = { lat: 60, lon: 15 };
+  expect(groundEstimate(here, { alongNm: 5.5, offNm: 0.1 }, profile, null)).toBeCloseTo(1050);
+  expect(groundEstimate(here, { alongNm: 1.2, offNm: 0.1 }, profile, null)).toBeCloseTo(100);
+  // In a grid square: the corners blended by where in it (the highest, 900, is a corner away).
+  const grid = { south: 59.99, west: 14.99, dLat: 1 / 60, dLon: 1 / 30, rows: 2, cols: 2, ft: [100, 200, 900, 300] };
+  const g = groundEstimate(here, null, null, grid) as number;
+  expect(g).toBeGreaterThan(100);
+  expect(g).toBeLessThan(900);
+  expect(groundEstimate(here, null, null, { ...grid, ft: [100, NaN, 900, 300] })).toBeNull();
 });

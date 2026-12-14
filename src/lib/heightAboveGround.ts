@@ -93,3 +93,31 @@ export function groundUnder(at: At, onRoute: { alongNm: number; offNm: number } 
   const corners = [[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]].map(([y, x]) => grid.ft[y * grid.cols + x]);
   return corners.every(Number.isFinite) ? Math.max(...corners) : null;
 }
+
+/**
+ * The ground under the aircraft as best known, for the height readout (warnings use groundUnder, taken
+ * high): on the route between the two samples either side, elsewhere blended from the grid square's
+ * corners by where in it the aircraft is. Near a field among hills or forest, the highest sample can be
+ * a hill half a mile off (ESSX: about 100 ft for a runway at 20 ft), and the height read that much low.
+ */
+export function groundEstimate(at: At, onRoute: { alongNm: number; offNm: number } | null, profile: TerrainPoint[] | null,
+  grid: TerrainGrid | null): number | null {
+  if (onRoute && profile && profile.length > 1 && onRoute.offNm <= ON_ROUTE_NM) {
+    const i = profile.findIndex(t => t.nm >= onRoute.alongNm);
+    const b = i < 0 ? profile.length - 1 : Math.max(1, i);
+    const p = profile[b - 1], q = profile[b];
+    if (q.nm - p.nm <= MAX_SPACING_NM) {
+      const t = q.nm > p.nm ? Math.min(1, Math.max(0, (onRoute.alongNm - p.nm) / (q.nm - p.nm))) : 0;
+      return p.ft + (q.ft - p.ft) * t;
+    }
+  }
+  if (!grid || grid.dLat * 60 > MAX_SPACING_NM) return null;
+  const y = (at.lat - grid.south) / grid.dLat, x = (at.lon - grid.west) / grid.dLon;
+  const r = Math.floor(y), c = Math.floor(x);
+  if (r < 0 || c < 0 || r + 1 >= grid.rows || c + 1 >= grid.cols) return null;
+  const v = (yy: number, xx: number) => grid.ft[yy * grid.cols + xx];
+  const corners = [v(r, c), v(r, c + 1), v(r + 1, c), v(r + 1, c + 1)];
+  if (!corners.every(Number.isFinite)) return null;
+  const fy = y - r, fx = x - c;
+  return (corners[0] * (1 - fx) + corners[1] * fx) * (1 - fy) + (corners[2] * (1 - fx) + corners[3] * fx) * fy;
+}
