@@ -206,6 +206,34 @@ export function saveTrack(name: string, points: TrackPoint[], times?: BlockTimes
   return request<FlightTrack>('/api/tracks', { method: 'POST', body: JSON.stringify({ name, points, times: times ?? null }) });
 }
 
+/** Feedback on the app (POST /api/feedback), signed in or not; the track only if the pilot chose to send it. */
+export type FeedbackIssue = 'map' | 'horizon' | 'warnings' | 'taxi' | 'weather' | 'gps' | 'other';
+export interface FeedbackRequest {
+  rating: 'good' | 'bad' | null; issues: FeedbackIssue[]; message: string | null; platform: string;
+  appVersion: string | null; flightName: string | null; demo: boolean; track: TrackPoint[] | null;
+}
+export function sendFeedback(feedback: FeedbackRequest): Promise<{ id: number }> {
+  return request<{ id: number }>('/api/feedback', { method: 'POST', body: JSON.stringify(feedback) });
+}
+
+/** The site admins' list of feedback (newest first). */
+export interface FeedbackView {
+  id: number; createdAt: string; from: string | null; rating: 'good' | 'bad' | null; issues: FeedbackIssue[]; message: string | null;
+  platform: string; appVersion: string | null; flightName: string | null; demo: boolean; trackPoints: number;
+}
+export function listFeedback(): Promise<FeedbackView[]> {
+  return request<FeedbackView[]>('/api/admin/feedback');
+}
+export function deleteFeedback(id: number): Promise<void> {
+  return request<void>(`/api/admin/feedback/${id}`, { method: 'DELETE' });
+}
+export async function downloadFeedbackTrack(id: number): Promise<void> {
+  const res = await authFetch(`${API_BASE}/api/admin/feedback/${id}/kml`);
+  if (!res.ok) throw new ApiError(res.status, 'Could not download the track.', null);
+  const { saveFile } = await import('../lib/share');
+  await saveFile(`feedback-${id}.kml`, await res.text(), 'application/vnd.google-earth.kml+xml');
+}
+
 /** One GPS fix as the emergency track keeps it (every fix, unlike a saved flight's trail). */
 export interface EmergencyPoint {
   lat: number; lon: number; altFt: number | null; speedKt: number | null; trackDeg: number | null;

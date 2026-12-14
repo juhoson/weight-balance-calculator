@@ -8,6 +8,7 @@ import { flightKml, kmlFileName } from '../../lib/kml';
 import { isNative, statusBarOn } from '../../lib/native';
 import { printPage } from '../../lib/print';
 import { saveFile, standaloneHtml } from '../../lib/share';
+import FeedbackCard from './FeedbackCard';
 
 export interface PlannedPoint { lat: number; lon: number; code?: string }
 
@@ -192,7 +193,9 @@ const DebriefPack: React.FC<{
   name: string; points: TrackPoint[]; times: BlockTimes; planned: PlannedPoint[]; demo?: boolean; onClose: () => void;
   /** Ends the flight from here (out of navigation mode), with what that does, e.g. "saves it to My flights". */
   onExit?: () => void; exitNote?: string | null;
-}> = ({ name, points, times, planned, demo, onClose, onExit, exitNote }) => {
+  /** Asks for feedback on the app (open under the debrief); otherwise a link to it. */
+  askFeedback?: boolean;
+}> = ({ name, points, times, planned, demo, onClose, onExit, exitNote, askFeedback = false }) => {
   const facts = React.useMemo(() => flightFacts(points, times, planned), [points, times, planned]);
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
@@ -287,6 +290,7 @@ const DebriefPack: React.FC<{
           </ol>
         </section>
       </article>
+      <FeedbackCard asked={askFeedback} flightName={name} points={points} demo={demo}/>
       {onExit && (
         <div className="no-print safe-bottom sticky bottom-0 border-t border-neutral-200 bg-white/95 px-4 py-3">
           <button type="button" onClick={onExit}

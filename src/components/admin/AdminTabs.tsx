@@ -2,9 +2,10 @@ import React from 'react';
 import AdminPage from './AdminPage';
 import ClubAircraftAdmin from './ClubAircraftAdmin';
 import UsageStatsView from './UsageStatsView';
+import FeedbackAdmin from './FeedbackAdmin';
 import type { AdminAccess } from '../../types/admin';
 
-type Tab = 'members' | 'aircraft' | 'stats';
+type Tab = 'members' | 'aircraft' | 'stats' | 'feedback';
 
 /** The admin page: members, the aircraft of the clubs the user administers, and (site admins) the statistics. */
 const AdminTabs: React.FC<{ access: AdminAccess }> = ({ access }) => {
@@ -22,10 +23,15 @@ const AdminTabs: React.FC<{ access: AdminAccess }> = ({ access }) => {
           <button type="button" role="tab" aria-selected={tab === 'stats'} className={tabClass('stats')}
             onClick={() => setTab('stats')}>Statistics</button>
         )}
+        {access.siteAdmin && (
+          <button type="button" role="tab" aria-selected={tab === 'feedback'} className={tabClass('feedback')}
+            onClick={() => setTab('feedback')}>Feedback</button>
+        )}
       </div>
       {tab === 'members' && <AdminPage access={access} />}
       {tab === 'aircraft' && <ClubAircraftAdmin access={access} />}
       {tab === 'stats' && access.siteAdmin && <UsageStatsView />}
+      {tab === 'feedback' && access.siteAdmin && <FeedbackAdmin />}
     </div>
   );
 };

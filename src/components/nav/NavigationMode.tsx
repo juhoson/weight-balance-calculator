@@ -69,6 +69,7 @@ import {
 import { toMagnetic, variationAt } from '../../lib/enroute';
 import { distanceNm, type Forecast, forecastAt, fromOf, snowNow, speedOf, type Wind, windNow } from '../../lib/openMeteo';
 import { CAUTION_AGL_FT, groundEstimate, LOW_AGL_FT } from '../../lib/heightAboveGround';
+import { flightEnded } from '../../lib/feedbackPrompt';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
 import { alongRunway, endAlong, type HorizonRunway, horizonRunwayOf, runwayAxis, runwayPicture, touchdownZoneEndM, WIND_SHOWN_KT, windOnRunway } from '../../lib/horizonRunway';
 import { flightDirector, verticalPlan } from '../../lib/flightDirector';
@@ -2851,6 +2852,9 @@ const EndFlight: React.FC<{
   const [name, setName] = React.useState(defaultName);
   const [state, setState] = React.useState<'idle' | 'saving' | { id: number } | { error: string }>('idle');
   const [debrief, setDebrief] = React.useState(false);
+  // Asked for feedback on the app the first time this flight's debrief opens (never after a demo).
+  const [askFeedback, setAskFeedback] = React.useState<boolean | null>(null);
+  const openDebrief = () => { if (askFeedback == null) setAskFeedback(!demo && flightEnded()); setDebrief(true); };
   const stats = trackStats(points);
   // Worked out once when the page opens: on block is when it stopped (or now).
   const [times] = React.useState(() => blockTimesOf(log));
@@ -2882,7 +2886,7 @@ const EndFlight: React.FC<{
       <TimesTable times={times} dark/>
       <p className="tabular-nums text-slate-300">{nmText(stats.nm)} NM flown, {points.length} points. Times from the GPS: check them against the tech log.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={`${btn} bg-sky-700 hover:bg-sky-600`} onClick={() => setDebrief(true)}>Debriefing pack</button>
+        <button type="button" className={`${btn} bg-sky-700 hover:bg-sky-600`} onClick={openDebrief}>Debriefing pack</button>
         <button type="button" className={`${btn} bg-slate-700 hover:bg-slate-600`} onClick={kml}>Download KML (Google Earth)</button>
       </div>
       {saved != null ? (
@@ -2917,6 +2921,7 @@ const EndFlight: React.FC<{
       )}
       {debrief && (
         <DebriefPack name={name.trim() || defaultName} points={points} times={times} planned={planned} demo={demo} onClose={() => setDebrief(false)}
+          askFeedback={askFeedback === true}
           onExit={exitFlight}
           exitNote={signedIn && saved == null ? 'Saves the flight to My flights and closes navigation mode.'
             : saved != null ? 'Closes navigation mode.' : demo ? 'Closes navigation mode (a demo flight isn\'t saved).'
