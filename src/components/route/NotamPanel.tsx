@@ -79,9 +79,14 @@ const NotamPanel: React.FC<{ bulletin: NotamBulletin | null; abroad?: NotamBulle
           From LFV&apos;s VFR bulletin for the Swedish FIR (ESAA FIR VFR 24hr){issued ? `, made ${issued.toISOString().slice(11, 16)}Z ${issued.getUTCDate()} ${issued.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}` : ''}:
           {' '}NOTAMs in force during the flight.{abroad ? '' : ' Aerodromes outside Sweden aren\'t in it.'}
         </p>}
-        {abroad && <p>
-          Outside Sweden: the airports&apos; NOTAMs and their FIRs&apos;, from Eurocontrol EAD through autorouter.aero, in force during the flight.
-          NOTAMs not exchanged internationally can be missing.
+        {abroad?.source.includes('FAA') && <p>
+          Outside Sweden: the airports&apos; NOTAMs and those near the route, retrieved through the FAA&apos;s NOTAM Management
+          Service and shown as received, not as official FAA information. Outside the US the FAA isn&apos;t the authoritative
+          source, and some NOTAMs (the UK&apos;s N series, for one) aren&apos;t in it.
+        </p>}
+        {abroad?.source.includes('autorouter') && <p>
+          {abroad.source.includes('FAA') ? 'European airports also' : 'Outside Sweden'}: the airports&apos; NOTAMs and their FIRs&apos;,
+          from Eurocontrol EAD through autorouter.aero. NOTAMs not exchanged internationally can be missing.
         </p>}
         <p>Get the official briefing before flight.</p>
       </About>

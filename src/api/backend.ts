@@ -150,9 +150,13 @@ export function fetchNotams(): Promise<NotamBulletin> {
   return request<NotamBulletin>('/api/map/notams');
 }
 
-/** NOTAMs for airports outside Sweden and their FIRs (autorouter, from Eurocontrol EAD). Public; 503 when not set up. */
-export function fetchRouteNotams(airports: string[]): Promise<NotamBulletin> {
-  return request<NotamBulletin>(`/api/map/notams/route?airports=${encodeURIComponent(airports.join(','))}`);
+/**
+ * NOTAMs outside Sweden: the airports' and those near the route (the FAA's NOTAM Management Service,
+ * and autorouter's Eurocontrol EAD for European airports, whichever the server has). Public; 503 when none.
+ */
+export function fetchRouteNotams(airports: string[], route: Array<{ lat: number; lon: number }> = []): Promise<NotamBulletin> {
+  const path = route.slice(0, 40).map(p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`).join(';');
+  return request<NotamBulletin>(`/api/map/notams/route?airports=${encodeURIComponent(airports.join(','))}${path ? `&route=${encodeURIComponent(path)}` : ''}`);
 }
 
 /** An aerodrome's circuits and visual reporting points. Public. */

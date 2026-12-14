@@ -959,7 +959,8 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   // during the flight count as airspace like any other.
   const notamBulletin = useNotams(!!trip);
   // Outside Sweden: the route's airports' and their FIRs' NOTAMs (autorouter), when the server has them.
-  const abroadNotams = useRouteNotams(trip ? [trip.departure, ...(trip.waypoints ?? []), trip.arrival].filter(p => p.type !== 'point').map(p => p.code) : []);
+  const routeStops = trip ? [trip.departure, ...(trip.waypoints ?? []), trip.arrival] : [];
+  const abroadNotams = useRouteNotams(routeStops.filter(p => p.type !== 'point').map(p => p.code), routeStops);
   const flightFrom = departureAt ? departureAt.getTime() : Math.floor(Date.now() / 300_000) * 300_000;
   const flightTo = flightFrom + (Math.max(windMinutes, noWindMinutes) + 90) * 60_000;
   const routeAirspaces = React.useMemo(

@@ -41,15 +41,19 @@ export const abroadCodes = (codes: string[]) => Array.from(new Set(codes.filter(
  * NOTAMs for the route's airports outside Sweden and their FIRs, kept on the device per route for
  * flying without a connection; null when there are none to ask for or the server has no source.
  */
-export function useRouteNotams(codes: string[]): NotamBulletin | null {
-  const key = abroadCodes(codes).join(',');
+export function useRouteNotams(codes: string[], route: At[] = []): NotamBulletin | null {
+  const airports = abroadCodes(codes).join(',');
+  const path = route.map(p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`).join(';');
+  const key = airports ? `${airports}|${path}` : '';
   const [b, setB] = React.useState<NotamBulletin | null>(null);
   React.useEffect(() => {
     setB(null);
     if (!key) return undefined;
     let live = true;
     const store = `notams.route.${key}`;
-    Promise.resolve().then(() => fetchRouteNotams(key.split(','))).then(x => {
+    const [codesPart, pathPart] = key.split('|');
+    const points = pathPart ? pathPart.split(';').map(p => { const [lat, lon] = p.split(',').map(Number); return { lat, lon }; }) : [];
+    Promise.resolve().then(() => fetchRouteNotams(codesPart.split(','), points)).then(x => {
       try { localStorage.setItem(store, JSON.stringify(x)); } catch { /* full */ }
       if (live) setB(x);
     }, () => {
