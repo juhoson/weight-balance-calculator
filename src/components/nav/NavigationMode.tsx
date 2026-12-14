@@ -45,6 +45,7 @@ import Hud from './Hud';
 import { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
 import { finalWind, onFinal, runwayWindCheck, windRose } from '../../lib/wind';
 import WindRose from './WindRose';
+import { landingOn, shortOfThreshold } from '../../lib/landingObstacles';
 import { fetchAirspacesRetrying } from '../../lib/useAirspaces';
 import { surfaceWords } from '../../lib/runwaySurface';
 import { useGroundNear } from '../../lib/useGroundNear';
@@ -1227,11 +1228,15 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // wasn't seen (navigation started in the air) is never taken for one on the ground.
   const quietOnGround = blockLog.phase !== 'airborne' && (fix?.speedKt ?? 0) < GROUND_MAX_KT;
   // Whatever the layer shows: the one ahead is always called out.
+  // Landing (on final or over the runway, not climbing away): nothing past the threshold, which the
+  // aircraft won't get to. A go-around brings them back.
+  const landingNow = !!fix && !!landingOnHorizon && !directTo && landingOn(fix, landingOnHorizon);
   const ahead = React.useMemo(
     () => (fix && obstaclesHere && !quietOnGround
-      ? obstacleAhead(obstaclesHere.obstacles, fix, fix.trackDeg, fix.altFt, Math.max(OBSTACLE_AHEAD_NM, ((fix.speedKt ?? 0) * 1.5) / 60))
+      ? obstacleAhead(landingNow && landingOnHorizon ? shortOfThreshold(obstaclesHere.obstacles, landingOnHorizon) : obstaclesHere.obstacles,
+        fix, fix.trackDeg, fix.altFt, Math.max(OBSTACLE_AHEAD_NM, ((fix.speedKt ?? 0) * 1.5) / 60))
       : null),
-    [fix, obstaclesHere, quietOnGround]);
+    [fix, obstaclesHere, quietOnGround, landingNow, landingOnHorizon]);
   const aipStale = (showFix && fixes.length > 0 && fixesOutOfDate()) ? fixesAiracText()
     : (showNavaid && navaids.length > 0 && navaidsOutOfDate()) ? navaidsAiracText() : null;
   React.useEffect(() => {
