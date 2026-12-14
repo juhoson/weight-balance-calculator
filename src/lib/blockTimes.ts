@@ -18,6 +18,8 @@ export interface BlockLog {
   fastSince: number | null;
   slowSince: number | null;
   movingSince: number | null;
+  /** The last fix at TAKEOFF_KT or faster: after a landing, about when the wheels touched (the takeoff's speed, mirrored). */
+  lastFastAt?: number | null;
 }
 
 export interface LogFix { lat: number; lon: number; speedKt: number | null; at: number }
@@ -60,6 +62,7 @@ export function nextBlockLog(log: BlockLog, f: LogFix): BlockLog {
   l.movingSince = kt >= MOVE_KT ? (l.movingSince ?? f.at) : null;
   if (kt >= MOVE_KT && moved) l.stop = null;
   l.fastSince = kt >= TAKEOFF_KT ? (l.fastSince ?? f.at) : null;
+  if (kt >= TAKEOFF_KT) l.lastFastAt = f.at;
   l.slowSince = kt < LANDED_KT ? (l.slowSince ?? f.at) : null;
   const held = (since: number | null, s: number) => since != null && f.at - since >= s * 1000;
   const rolling = moved && held(l.movingSince, MOVE_S);
@@ -80,7 +83,13 @@ export function nextBlockLog(log: BlockLog, f: LogFix): BlockLog {
     if (rolling) { l.offBlockAt = l.movingSince; l.phase = 'taxi-out'; }
     break;
   case 'airborne':
-    if (held(l.slowSince, LANDED_S)) { l.landingAt = l.slowSince; l.landings += 1; l.phase = 'taxi-in'; }
+    // Logged once slow for a while, but timed back to slowing through the takeoff's speed: about the
+    // touchdown (below LANDED_KT was well into the rollout, ESSX 12 Dec: 15 s after it).
+    if (held(l.slowSince, LANDED_S)) {
+      const touched = l.lastFastAt != null && l.slowSince != null && l.lastFastAt <= l.slowSince && l.slowSince - l.lastFastAt <= 60_000
+        ? l.lastFastAt : l.slowSince;
+      l.landingAt = touched; l.landings += 1; l.phase = 'taxi-in';
+    }
     break;
   case 'taxi-in':
     if (kt < STOPPED_KT && l.stop && f.at - l.stop.since >= ON_BLOCK_MS) { l.onBlockAt = l.stop.since; l.phase = 'on-block'; }

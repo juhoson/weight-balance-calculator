@@ -18,7 +18,7 @@ describe('block times', () => {
     const log = fly([[60, 0], [120, 10], [60, 0], [20, 60], [1800, 100], [60, 60], [30, 15], [300, 0]]);
     expect(log.offBlockAt).toBe(61_000); // after a minute parked
     expect(log.takeoffAt).toBe(241_000); // after taxiing and holding a minute
-    expect(log.landingAt).toBe((241 + 20 + 1800 + 60) * 1000); // slowed below 35 kt
+    expect(log.landingAt).toBe((241 + 20 + 1800 + 60) * 1000 - 1000); // the last fix at 45 kt or faster
     expect(log.landings).toBe(1);
     expect(log.onBlockAt).toBe((241 + 20 + 1800 + 60 + 30) * 1000);
     expect(log.phase).toBe('on-block');
@@ -45,7 +45,15 @@ describe('block times', () => {
     const log = fly([[10, 10], [20, 60], [300, 90], [20, 30], [20, 60], [300, 90], [30, 20], [300, 0]]);
     expect(log.landings).toBe(2);
     expect(log.takeoffAt).toBe(11_000);
-    expect(log.landingAt).toBe((10 + 20 + 300 + 20 + 20 + 300) * 1000 + 1000);
+    expect(log.landingAt).toBe((10 + 20 + 300 + 20 + 20 + 300) * 1000);
+  });
+
+  it('the landing timed to about the touchdown, not to slowing below 35 kt on the rollout (ESSX 12 Dec)', () => {
+    // Final at 65 kt, touchdown at 55, braking 2 kt a second: below 45 kt 5 s after, below 35 10 s after.
+    const rollout: Array<[number, number]> = [55, 53, 51, 49, 47, 45, 43, 41, 39, 37, 35, 33, 31, 29, 27, 25, 23, 21, 19, 17].map(kt => [1, kt]);
+    const log = fly([[10, 10], [20, 60], [300, 90], [60, 65], ...rollout, [60, 10]]);
+    const touchdown = (10 + 20 + 300 + 60 + 1) * 1000;
+    expect(log.landingAt).toBe(touchdown + 5000);
   });
 
   it('GPS drift while parked is not off block, and unknown speed is skipped', () => {
