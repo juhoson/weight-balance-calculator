@@ -69,3 +69,13 @@ test('QR codes and links by source, the most visited first', async () => {
   expect(within(rows[1]).getByText('iOS 3 · Android 1')).toBeInTheDocument();
   expect(rows[2]).toHaveTextContent('untagged');
 });
+
+test('who is flying with the navigation now, for a quiet moment to deploy', async () => {
+  (fetchUsageStats as jest.Mock).mockResolvedValue({ ...stats, navigatingNow: 2 });
+  const { unmount } = render(<UsageStatsView/>);
+  expect(await screen.findByTestId('navigating-now')).toHaveTextContent('2 flying with the navigation now');
+  unmount();
+  (fetchUsageStats as jest.Mock).mockResolvedValue({ ...stats, navigatingNow: 0 });
+  render(<UsageStatsView/>);
+  expect(await screen.findByTestId('navigating-now')).toHaveTextContent('a quiet moment to deploy');
+});

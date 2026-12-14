@@ -112,6 +112,14 @@ const UsageStatsView: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {stats.navigatingNow != null && (
+        // For picking a quiet moment to deploy the server (a restart is a 15 s gap for whoever is flying).
+        <p className={`rounded-md px-3 py-2 text-sm font-medium ${stats.navigatingNow > 0 ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-100' : 'bg-muted'}`}
+          data-testid="navigating-now">
+          {stats.navigatingNow === 0 ? 'Nobody flying with the navigation now (last 10 minutes): a quiet moment to deploy the server.'
+            : `${stats.navigatingNow} flying with the navigation now (last 10 minutes).`}
+        </p>
+      )}
       <div className="grid gap-4 md:grid-cols-3">
         {stats.periods.map(p => (
           <Card key={p.days} data-testid={`usage-period-${p.days}`}>

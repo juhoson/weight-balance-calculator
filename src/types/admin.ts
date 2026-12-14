@@ -82,5 +82,7 @@ export interface UsageStats {
   days: Array<{ day: string; events: Partial<Record<UsageEvent, UsageCount>> }>;
   months: Array<{ month: string; events: Partial<Record<UsageEvent, UsageCount>> }>;
   /** Visits to /app (QR codes, links) by their ?src= ("untagged" without one): per period (1, 7, 30 days), and per platform over 30. */
+  /** Devices flying with the navigation mode in the last 10 minutes (kept in memory only). */
+  navigatingNow?: number;
   sources?: Array<{ source: string; periods: Partial<Record<string, UsageCount>>; platforms: Partial<Record<UsagePlatform, UsageCount>> }>;
 }

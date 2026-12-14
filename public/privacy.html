@@ -92,7 +92,8 @@
     If you are signed in, your counts are linked to your account and stop being linked if you delete it. If you aren't,
     you are counted under a code made from your IP address and browser together with the day, which changes every day
     and can't be turned back into either. We don't keep the IP address, the browser or anything else about the
-    request.</p>
+    request. To know how many are flying with the navigation right now, the server also remembers that day's code
+    for 10 minutes in its memory, never on disk, and then forgets it.</p>
   <p>The website also counts page views and a few actions (such as opening the navigation mode) with Umami, a
     privacy-friendly analytics service that uses no cookies and stores no IP addresses. The apps load
     Umami's script too, so the device connects to Umami to fetch it, but the script is set to count only visits to
