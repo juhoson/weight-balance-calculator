@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import Attitude, { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
-import { endAlong, runwayPicture, windOnRunway } from '../../lib/horizonRunway';
+import { endAlong, runwayPicture } from '../../lib/horizonRunway';
 
 it('a horizon behind the HUD: tilted by the bank, moved by the flight path, said to be from the GPS', () => {
   render(<Attitude speedKt={98} altFt={2500} vsFpm={500} trackDeg={90} bankDeg={20} turnDps={3} pathDeg={3} scale={0.5}/>);
@@ -143,17 +143,6 @@ it('the runway far out is bracketed so it is found at once; close in, not', () =
   expect(screen.getByTestId('horizon-runway-brackets')).toBeInTheDocument();
   rerender(<Attitude speedKt={60} altFt={60} vsFpm={-330} trackDeg={0} bankDeg={0} turnDps={0} pathDeg={-3} scale={1.5} runway={near}/>);
   expect(screen.queryByTestId('horizon-runway-brackets')).toBeNull();
-});
-
-it('the wind on the runway: faint arrows across it and the METAR wind beside them', () => {
-  const start = { lat: 59.578, lon: 16.63 };
-  const rwy = { ident: '05', start, end: endAlong(start, 50, 2900), widthM: 23, elevationFt: 150 };
-  const eye = { ...endAlong(start, 230, 3038), altFt: 450, trackDeg: 50 };
-  render(<Attitude speedKt={66} altFt={450} vsFpm={-450} trackDeg={50} bankDeg={0} turnDps={0} pathDeg={-4} scale={1.5}
-    runway={runwayPicture(rwy, eye)} runwayWind={windOnRunway(rwy, eye, { fromTrue: 330, kt: 12 })}/>);
-  const wind = screen.getByTestId('horizon-runway-wind');
-  expect(wind.querySelectorAll('path').length).toBe(4); // two arrows, each with its halo
-  expect(wind).toHaveTextContent('330°/12');
 });
 
 it("the runway's label beside it, towards the middle, when it is off to the right (not under the altitude tape)", () => {

@@ -221,46 +221,8 @@ export function seenFrom(eye: { lat: number; lon: number; altFt: number; trackDe
 }
 
 /** The wind on the runway, as seen: arrows across the touchdown zone the way it blows, and its words. */
-export interface WindSeen {
-  /** Each arrow from its tail to its head. */
-  arrows: Array<[Deg, Deg]>;
-  /** "330°/12" or "330°/12G22". */
-  label: string;
-  /** Where the words go: by the nearest arrow's tail. */
-  at: Deg;
-}
-
 /** Shown from this much wind, kt (less is as good as calm). */
 export const WIND_SHOWN_KT = 3;
-
-/**
- * The METAR wind drawn on the runway: two arrows on the ground over the touchdown zone (150 and 350 m
- * in, or a third and two thirds of a short runway), pointing the way the wind blows, longer the
- * stronger (6 m a knot, 50 to 150 m). Null when calm, variable, or the runway is out of sight.
- */
-export function windOnRunway(r: HorizonRunway, eye: { lat: number; lon: number; altFt: number | null; trackDeg: number },
-  wind: { fromTrue: number | null; kt: number | null; gustKt?: number | null }): WindSeen | null {
-  if (wind.fromTrue == null || wind.kt == null || wind.kt < WIND_SHOWN_KT || eye.altFt == null) return null;
-  const { lengthM, headingDeg } = runwayAxis(r);
-  if (lengthM < 100) return null;
-  const to = (wind.fromTrue + 180) % 360;
-  const halfFt = (Math.min(150, Math.max(50, wind.kt * 6)) / 2) / FT_TO_M;
-  const at = { ...eye, altFt: eye.altFt };
-  const arrows: Array<[Deg, Deg]> = [];
-  for (const m of lengthM >= 600 ? [150, 350] : [lengthM / 3, (2 * lengthM) / 3]) {
-    const mid = endAlong(r.start, headingDeg, m / FT_TO_M);
-    const tail = seenFrom(at, endAlong(mid, to + 180, halfFt), r.elevationFt);
-    const head = seenFrom(at, endAlong(mid, to, halfFt), r.elevationFt);
-    if (tail && head) arrows.push([tail, head]);
-  }
-  if (arrows.length === 0) return null;
-  const pad = (d: number) => String(Math.round(d) % 360 || 360).padStart(3, '0');
-  return {
-    arrows,
-    label: `${pad(wind.fromTrue)}°/${Math.round(wind.kt)}${wind.gustKt ? `G${Math.round(wind.gustKt)}` : ''}`,
-    at: arrows[0][0],
-  };
-}
 
 /** Where a point is from a runway's threshold: m along it (towards its far end) and m right of its centreline. */
 export function alongRunway(r: Pick<HorizonRunway, 'start' | 'end'>, p: At): { alongM: number; acrossM: number } {

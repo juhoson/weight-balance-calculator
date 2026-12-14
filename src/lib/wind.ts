@@ -24,6 +24,38 @@ export function components(windFromTrue: number, windKt: number, headingTrue: nu
   return { head: windKt * Math.cos(angle), cross: windKt * Math.sin(angle) };
 }
 
+/** The wind on the runway being landed on, for the horizon's wind rose (runway up). */
+export interface WindRose {
+  runway: string;
+  headingTrue: number;
+  /** Null when calm. */
+  fromTrue: number | null;
+  kt: number;
+  gustKt: number | null;
+  /** Positive head, negative tail; crosswind always positive, its side in crossFrom. */
+  headKt: number;
+  crossKt: number;
+  crossFrom: 'left' | 'right' | null;
+}
+
+/** Under this, kt, the rose says calm. */
+export const ROSE_CALM_KT = 3;
+
+/** Null when the METAR has no wind, or it is variable. */
+export function windRose(runway: string, headingTrue: number, metar: Pick<Metar, 'windDirTrue' | 'windKt' | 'gustKt'> | null): WindRose | null {
+  if (!metar || metar.windKt == null) return null;
+  if (metar.windKt < ROSE_CALM_KT) {
+    return { runway, headingTrue, fromTrue: null, kt: metar.windKt, gustKt: null, headKt: 0, crossKt: 0, crossFrom: null };
+  }
+  if (metar.windDirTrue == null) return null;
+  const { head, cross } = components(metar.windDirTrue, metar.windKt, headingTrue);
+  const crossKt = Math.round(Math.abs(cross));
+  return {
+    runway, headingTrue, fromTrue: metar.windDirTrue, kt: metar.windKt, gustKt: metar.gustKt && metar.gustKt > metar.windKt ? metar.gustKt : null,
+    headKt: Math.round(head), crossKt, crossFrom: crossKt === 0 ? null : cross > 0 ? 'right' : 'left',
+  };
+}
+
 /**
  * Wind on every usable runway end, best (most headwind) first. Empty when the wind is variable,
  * calm or unknown, or no runway has a heading.

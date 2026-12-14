@@ -1,6 +1,6 @@
 import React from 'react';
 import Hud, { HUD_SIZE, PITCH_MAX_PX, PITCH_PX_PER_DEG } from './Hud';
-import type { Deg, RunwayPicture, WindSeen } from '../../lib/horizonRunway';
+import type { Deg, RunwayPicture } from '../../lib/horizonRunway';
 import type { FlightDirector } from '../../lib/flightDirector';
 import { COVER_COLOUR, type GroundPatch, WINTER_COVER_COLOUR, type LineSeen, type ObstacleSeen, type TrafficSeen, type WaypointSeen } from '../../lib/horizonScene';
 import type { GroundLineKind } from '../../lib/landcover';
@@ -43,37 +43,8 @@ interface AttitudeProps {
   driftDeg?: number | null;
   /** Where the wind for the heading came from, for the words under the marker ("ESSX METAR", "forecast"). */
   windFrom?: string | null;
-  /** The METAR wind on the landing runway, as seen: faint arrows on it the way it blows. */
-  runwayWind?: WindSeen | null;
 }
 
-/** The wind on the runway: thin, light and see-through, under the runway's words. */
-const RunwayWindDrawing: React.FC<{ wind: WindSeen; k: number; scale: number }> = ({ wind, k, scale }) => {
-  const xy = ([x, y]: Deg): [number, number] => [x * k, -y * k];
-  const [lx, ly] = xy(wind.at);
-  return (
-    <svg width="1" height="1" style={{ position: 'absolute', overflow: 'visible' }} data-testid="horizon-runway-wind">
-      {wind.arrows.map(([a, b], i) => {
-        const [x1, y1] = xy(a), [x2, y2] = xy(b);
-        const len = Math.hypot(x2 - x1, y2 - y1);
-        if (len < 4) return null;
-        const ux = (x2 - x1) / len, uy = (y2 - y1) / len, h = Math.min(7, len * 0.4);
-        const head = `M ${x2 - ux * h - uy * h * 0.6} ${y2 - uy * h + ux * h * 0.6} L ${x2} ${y2} L ${x2 - ux * h + uy * h * 0.6} ${y2 - uy * h - ux * h * 0.6}`;
-        const d = `M ${x1} ${y1} L ${x2} ${y2} ${head}`;
-        return (
-          <g key={i} opacity={0.8}>
-            <path d={d} fill="none" stroke="#0f172a" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" opacity={0.5}/>
-            <path d={d} fill="none" stroke="#bae6fd" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"/>
-          </g>
-        );
-      })}
-      {scale >= 0.7 && (
-        <text x={lx} y={ly - 6} fontSize={9.5} textAnchor="middle" fill="#bae6fd" fontWeight={600} opacity={0.9}
-          stroke="#0f172a" strokeWidth={2.5} paintOrder="stroke" fontFamily="system-ui, sans-serif">{wind.label}</text>
-      )}
-    </svg>
-  );
-};
 
 export type HorizonDim = 'night' | 'dark' | null;
 /**
@@ -287,7 +258,7 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
 const Attitude: React.FC<AttitudeProps> = ({
   speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null,
   ground = [], lines = [], obstacles = [], traffic = [], waypoint = null, taxi = [], live = false, dim = null,
-  winter = false, driftDeg = null, windFrom = null, runwayWind = null,
+  winter = false, driftDeg = null, windFrom = null,
 }) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
@@ -327,7 +298,6 @@ const Attitude: React.FC<AttitudeProps> = ({
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 h-0 w-0" data-testid="horizon-runway"
           style={{ transform: tilt, transition }}>
           <RunwayDrawing pic={runway} pxPerDeg={k}/>
-          {runwayWind && <RunwayWindDrawing wind={runwayWind} k={k} scale={scale}/>}
         </div>
       )}
       {taxi.length > 0 && (
@@ -447,7 +417,6 @@ export interface HorizonPicture {
   /** The view looks along the heading this far left of the track (see Attitude's driftDeg). */
   driftDeg?: number | null;
   windFrom?: string | null;
-  runwayWind?: WindSeen | null;
 }
 
 export interface LiveFix {
@@ -549,7 +518,7 @@ export const LiveAttitude: React.FC<{
       bankDeg={now.bank} turnDps={turnDps} pathDeg={now.path} scale={scale} live={frame != null}
       runway={now.pic.runway} fd={now.pic.fd} ground={now.pic.ground} lines={now.pic.lines} obstacles={now.pic.obstacles}
       traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi} dim={dim} winter={winter}
-      driftDeg={now.pic.driftDeg ?? null} windFrom={now.pic.windFrom ?? null} runwayWind={now.pic.runwayWind ?? null}/>
+      driftDeg={now.pic.driftDeg ?? null} windFrom={now.pic.windFrom ?? null}/>
   );
 };
 

@@ -1,4 +1,4 @@
-import { runwayWindCheck, components, finalWind, flightMinutes, onFinal, runwayWinds, isGrass, seasonalRunways } from './wind';
+import { runwayWindCheck, windRose, components, finalWind, flightMinutes, onFinal, runwayWinds, isGrass, seasonalRunways } from './wind';
 import type { Metar, Runway } from '../types/route';
 
 const metar = (dir: number | null, kt: number, gust: number | null = null): Metar => ({
@@ -113,5 +113,20 @@ describe('runwayWindCheck', () => {
     expect(runwayWindCheck(m(100, 22), 190, 'takeoff', null)).toBeNull();
     expect(runwayWindCheck(m(null, 5), 190, 'takeoff', 20)).toEqual({ level: 'caution', text: 'Variable wind (METAR VRB 5 kt): check the windsock.' });
     expect(runwayWindCheck(m(20, 6), 190, 'takeoff', 20, 95)?.text).toContain('(METAR 020° 6 kt, 95 min old)');
+  });
+});
+
+describe('windRose', () => {
+  it('head and cross on the landing runway, the side the wind comes from', () => {
+    // ESSX 05 (about 050° true), wind 330°/12G22: from the left, a little head.
+    const r = windRose('05', 50, { windDirTrue: 330, windKt: 12, gustKt: 22 });
+    expect(r).toMatchObject({ runway: '05', fromTrue: 330, kt: 12, gustKt: 22, headKt: 2, crossKt: 12, crossFrom: 'left' });
+    expect(windRose('23', 230, { windDirTrue: 330, windKt: 12, gustKt: null })).toMatchObject({ headKt: -2, crossFrom: 'right' });
+  });
+
+  it('calm under 3 kt; nothing when variable or unknown', () => {
+    expect(windRose('05', 50, { windDirTrue: null, windKt: 2, gustKt: null })).toMatchObject({ fromTrue: null, kt: 2 });
+    expect(windRose('05', 50, { windDirTrue: null, windKt: 8, gustKt: null })).toBeNull();
+    expect(windRose('05', 50, null)).toBeNull();
   });
 });

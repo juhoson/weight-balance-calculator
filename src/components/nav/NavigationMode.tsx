@@ -43,7 +43,8 @@ import { departureClimbLabel, DEPARTURE_TURN_FT, runwayEndFor } from '../../lib/
 import { useDeparturePlan } from '../../lib/useDeparturePlan';
 import Hud from './Hud';
 import { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
-import { finalWind, onFinal, runwayWindCheck } from '../../lib/wind';
+import { finalWind, onFinal, runwayWindCheck, windRose } from '../../lib/wind';
+import WindRose from './WindRose';
 import { surfaceWords } from '../../lib/runwaySurface';
 import { useGroundNear } from '../../lib/useGroundNear';
 import { countUse } from '../../lib/usage';
@@ -71,7 +72,7 @@ import { distanceNm, type Forecast, forecastAt, fromOf, snowNow, speedOf, type W
 import { CAUTION_AGL_FT, groundEstimate, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { flightEnded } from '../../lib/feedbackPrompt';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
-import { alongRunway, endAlong, type HorizonRunway, horizonRunwayOf, runwayAxis, runwayPicture, touchdownZoneEndM, WIND_SHOWN_KT, windOnRunway } from '../../lib/horizonRunway';
+import { alongRunway, endAlong, type HorizonRunway, horizonRunwayOf, runwayAxis, runwayPicture, touchdownZoneEndM, WIND_SHOWN_KT } from '../../lib/horizonRunway';
 import { flightDirector, verticalPlan } from '../../lib/flightDirector';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, terrainAt, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
 import { Cover, useCover } from '../../lib/landcover';
@@ -188,6 +189,8 @@ const FINAL_CLEAR_NM = 3;
 const CRAB_MIN_AGL_FT = 50;
 /** The arrival's wind drawn on its runway within this, NM (on the horizon and the map). */
 const WIND_RUNWAY_NM = 5;
+/** The landing wind rose drawn whole from this wide (px); narrower, one row (see WindRose). */
+const ROSE_FULL_W = 600;
 /** ... and its threshold within this of straight ahead, degrees (on final, not abeam it on the downwind). */
 const FINAL_AHEAD_DEG = 25;
 /** On the ground below this ground speed, kt (with the block log not airborne): warnings not spoken. */
@@ -1342,6 +1345,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   }, [lineUpRoute, lineUpRunway, mapGen]);
 
   const arrivalMetar = trip?.points?.find(p => p.role === 'ARRIVAL')?.metar ?? null;
+  // On the way in, on the horizon: the arrival's METAR wind on the landing runway, a small rose (runway
+  // up) under the status in the corner, from WIND_RUNWAY_NM.
+  // Narrower than ROSE_FULL_W (a phone), the full rose would cover the speed tape: one row instead.
+  const landingRose = horizonMain && fix && landingOnHorizon && arrivalMetar
+    && distanceNm(fix.lat, fix.lon, landingOnHorizon.start.lat, landingOnHorizon.start.lon) <= WIND_RUNWAY_NM
+    ? windRose(landingOnHorizon.ident, runwayAxis(landingOnHorizon).headingDeg, arrivalMetar) : null;
   // On the way in, the arrival's METAR wind by its runway on the map: a small arrow the way it blows.
   const nearArrival = !!fix && !!landingOnHorizon
     && distanceNm(fix.lat, fix.lon, landingOnHorizon.start.lat, landingOnHorizon.start.lon) <= WIND_RUNWAY_NM;
@@ -1742,9 +1751,6 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
       traffic: eye && showTraffic ? trafficSeen(eye, traffic) : [],
       waypoint: waypoint && onFinal ? { ...waypoint, at: null } : waypoint,
       taxi: taxi && f.trackDeg != null ? taxiSeen(taxi.route, { lat: f.lat, lon: f.lon, trackDeg: f.trackDeg }) : [],
-      // On the way in: the arrival's METAR wind on the runway (from WIND_RUNWAY_NM).
-      runwayWind: eye && landing && landingOnHorizon && arrivalMetar && landing.nm <= WIND_RUNWAY_NM
-        ? windOnRunway(landingOnHorizon, eye, { fromTrue: arrivalMetar.windDirTrue, kt: arrivalMetar.windKt, gustKt: arrivalMetar.gustKt }) : null,
       driftDeg: crab?.driftDeg ?? null,
       windFrom: crab ? viewWind?.from ?? null : null,
     };
@@ -2761,6 +2767,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                 </div>
               )}
               {fix?.accuracyM != null && fix.accuracyM > 50 && <span className="rounded bg-red-700 px-1.5 py-0.5 text-white">GPS ±{Math.round(fix.accuracyM)} m</span>}
+              {landingRose && <WindRose rose={landingRose} compact={(frameSize?.w ?? 0) < ROSE_FULL_W}/>}
             </div>
           );
         })()}
