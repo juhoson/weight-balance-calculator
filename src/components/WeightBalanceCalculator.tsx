@@ -39,7 +39,7 @@ import AirspacePanel from './route/AirspacePanel';
 import { altitudeAlongPoints, checkCrossings, type Crossing, crossingsAlong, pointsOf, stillAirProfile } from '../lib/airspace';
 import { avoidOptions, type AvoidHandler, crossingContext, withEffects } from '../lib/avoidAirspace';
 import { useAirspaces } from '../lib/useAirspaces';
-import { notamAirspaces, useNotams } from '../lib/notams';
+import { notamAirspaces, useNotams, useRouteNotams } from '../lib/notams';
 import NotamPanel from './route/NotamPanel';
 import EnroutePanel, { CruiseAndDeparture } from './route/EnroutePanel';
 import About from './ui/About';
@@ -958,6 +958,8 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   // NOTAMs (LFV's Swedish VFR bulletin): temporary restricted, danger and prohibited areas in force
   // during the flight count as airspace like any other.
   const notamBulletin = useNotams(!!trip);
+  // Outside Sweden: the route's airports' and their FIRs' NOTAMs (autorouter), when the server has them.
+  const abroadNotams = useRouteNotams(trip ? [trip.departure, ...(trip.waypoints ?? []), trip.arrival].filter(p => p.type !== 'point').map(p => p.code) : []);
   const flightFrom = departureAt ? departureAt.getTime() : Math.floor(Date.now() / 300_000) * 300_000;
   const flightTo = flightFrom + (Math.max(windMinutes, noWindMinutes) + 90) * 60_000;
   const routeAirspaces = React.useMemo(
@@ -1302,8 +1304,8 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
                 onHoldsChange={setHolds}
               />
             )}
-            {trip && notamBulletin && (
-              <NotamPanel bulletin={notamBulletin} trip={trip} from={flightFrom} to={flightTo}/>
+            {trip && (notamBulletin || abroadNotams) && (
+              <NotamPanel bulletin={notamBulletin} abroad={abroadNotams} trip={trip} from={flightFrom} to={flightTo}/>
             )}
             {trip && (
               <AirspacePanel state={airspaces} checks={airspaceCheck?.checks ?? []} basis={airspaceCheck?.basis ?? ''} swedenControl={swedenControl} avoid={avoid}/>

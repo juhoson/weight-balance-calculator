@@ -4,7 +4,7 @@
  * areas as airspace, so the airspace check and navigation mode's warnings count them.
  */
 import React from 'react';
-import { fetchNotams } from '../api/backend';
+import { fetchNotams, fetchRouteNotams } from '../api/backend';
 import type { AirspaceView, Notam, NotamBulletin } from '../types/route';
 import { finely, offRoute } from './navigation';
 import { distanceNm } from './openMeteo';
@@ -31,6 +31,32 @@ export function useNotams(enabled: boolean): NotamBulletin | null {
     loadNotams().then(x => { if (live) setB(x); }, () => undefined);
     return () => { live = false; };
   }, [enabled]);
+  return b;
+}
+
+/** Airports outside Sweden: LFV's bulletin hasn't them, autorouter (Eurocontrol EAD) has. */
+export const abroadCodes = (codes: string[]) => Array.from(new Set(codes.filter(c => /^[A-Z0-9]{4}$/.test(c) && !c.startsWith('ES'))));
+
+/**
+ * NOTAMs for the route's airports outside Sweden and their FIRs, kept on the device per route for
+ * flying without a connection; null when there are none to ask for or the server has no source.
+ */
+export function useRouteNotams(codes: string[]): NotamBulletin | null {
+  const key = abroadCodes(codes).join(',');
+  const [b, setB] = React.useState<NotamBulletin | null>(null);
+  React.useEffect(() => {
+    setB(null);
+    if (!key) return undefined;
+    let live = true;
+    const store = `notams.route.${key}`;
+    Promise.resolve().then(() => fetchRouteNotams(key.split(','))).then(x => {
+      try { localStorage.setItem(store, JSON.stringify(x)); } catch { /* full */ }
+      if (live) setB(x);
+    }, () => {
+      try { const kept = JSON.parse(localStorage.getItem(store) ?? 'null') as NotamBulletin | null; if (live) setB(kept); } catch { /* none */ }
+    });
+    return () => { live = false; };
+  }, [key]);
   return b;
 }
 
@@ -80,7 +106,9 @@ export function inSwedishFir(route: At[]): boolean {
   return false;
 }
 
-export function notamsForRoute(b: NotamBulletin, codes: string[], route: At[], from: number, to: number): RouteNotams {
+export function notamsForRoute(b: NotamBulletin, codes: string[], route: At[], from: number, to: number,
+  /** The bulletin is for the route's own FIRs (autorouter's): a NOTAM without a position concerns it. */
+  ownFirs = false): RouteNotams {
   const active = b.notams.filter(n => activeBetween(n, from, to));
   const aerodromes = Array.from(new Set(codes)).map(code => {
     const list = active.filter(n => n.section === 'AERODROME' && n.location === code && !n.area);
@@ -88,7 +116,7 @@ export function notamsForRoute(b: NotamBulletin, codes: string[], route: At[], f
   }).filter(a => a.notams.length > 0);
   const areas = active.filter(n => n.area && n.area.polygon.some(([lon, lat]) => nearRoute(route, { lat, lon })));
   // Without a position a NOTAM is about the whole FIR: only for a route through Sweden (not JFK to Newark).
-  const swedish = inSwedishFir(route);
+  const swedish = ownFirs || inSwedishFir(route);
   const enRoute = active.filter(n => n.section !== 'AERODROME' && !n.area
     && (n.position ? nearRoute(route, n.position, n.position.radiusNm ?? 0) : swedish));
   return { aerodromes, enRoute, areas };

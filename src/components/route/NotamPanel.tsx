@@ -17,14 +17,26 @@ const Item: React.FC<{ n: Notam }> = ({ n }) => (
  * en-route ones near it, and temporary restricted, danger or prohibited areas, which are shown
  * outside the curtain (they are also in the airspace check and navigation mode).
  */
-const NotamPanel: React.FC<{ bulletin: NotamBulletin; trip: RouteWeather; from: number; to: number }> = ({ bulletin, trip, from, to }) => {
+const NotamPanel: React.FC<{ bulletin: NotamBulletin | null; abroad?: NotamBulletin | null; trip: RouteWeather; from: number; to: number }> = ({ bulletin, abroad = null, trip, from, to }) => {
   const points = [trip.departure, ...(trip.waypoints ?? []), trip.arrival];
   const codes = points.filter(p => p.type !== 'point').map(p => p.code);
-  const r = notamsForRoute(bulletin, codes, points, from, to);
+  const swedish = bulletin ? notamsForRoute(bulletin, codes, points, from, to) : { aerodromes: [], enRoute: [], areas: [] };
+  const other = abroad ? notamsForRoute(abroad, codes, points, from, to, true) : { aerodromes: [], enRoute: [], areas: [] };
+  const seen = new Set<string>();
+  const once = (n: Notam) => (seen.has(n.id) ? false : (seen.add(n.id), true));
+  const r = {
+    aerodromes: codes.filter((c, i) => codes.indexOf(c) === i).map(code => {
+      const list = [...swedish.aerodromes, ...other.aerodromes].filter(a => a.code === code);
+      return { code, name: list.find(a => a.name)?.name ?? null, notams: list.flatMap(a => a.notams).filter(once) };
+    }).filter(a => a.notams.length > 0),
+    enRoute: [...swedish.enRoute, ...other.enRoute].filter(once),
+    areas: swedish.areas,
+  };
   const count = r.aerodromes.reduce((sum, a) => sum + a.notams.length, 0) + r.enRoute.length + r.areas.length;
-  // The bulletin is Sweden's: a route elsewhere has nothing in it, and isn't shown it.
-  if (count === 0 && !inSwedishFir(points)) return null;
-  const issued = bulletin.issuedAt ? new Date(bulletin.issuedAt) : null;
+  const issued = bulletin?.issuedAt ? new Date(bulletin.issuedAt) : null;
+  const inSweden = inSwedishFir(points);
+  // Sweden's bulletin for a route through Sweden; autorouter's elsewhere, when the server has it.
+  if (count === 0 && !inSweden && !abroad) return null;
   const summary = [
     ...r.aerodromes.map(a => `${a.code} ${a.notams.length}`),
     r.enRoute.length ? `en route ${r.enRoute.length}` : null,
@@ -62,10 +74,17 @@ const NotamPanel: React.FC<{ bulletin: NotamBulletin; trip: RouteWeather; from: 
           )}
         </Curtain>
       ) : r.areas.length === 0 && <p className="text-sm text-muted-foreground">None for the route&apos;s aerodromes or along it in the bulletin.</p>}
-      <About id="route.notams"><p>
-        From LFV&apos;s VFR bulletin for the Swedish FIR (ESAA FIR VFR 24hr){issued ? `, made ${issued.toISOString().slice(11, 16)}Z ${issued.getUTCDate()} ${issued.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}` : ''}:
-        {' '}NOTAMs in force during the flight. Aerodromes outside Sweden aren&apos;t in it. Get the official briefing before flight.
-      </p></About>
+      <About id="route.notams">
+        {bulletin && inSweden && <p>
+          From LFV&apos;s VFR bulletin for the Swedish FIR (ESAA FIR VFR 24hr){issued ? `, made ${issued.toISOString().slice(11, 16)}Z ${issued.getUTCDate()} ${issued.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}` : ''}:
+          {' '}NOTAMs in force during the flight.{abroad ? '' : ' Aerodromes outside Sweden aren\'t in it.'}
+        </p>}
+        {abroad && <p>
+          Outside Sweden: the airports&apos; NOTAMs and their FIRs&apos;, from Eurocontrol EAD through autorouter.aero, in force during the flight.
+          NOTAMs not exchanged internationally can be missing.
+        </p>}
+        <p>Get the official briefing before flight.</p>
+      </About>
     </section>
   );
 };
