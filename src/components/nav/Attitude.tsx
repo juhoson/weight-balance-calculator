@@ -257,7 +257,10 @@ const RunwayDrawing: React.FC<{ pic: RunwayPicture; pxPerDeg: number; ghost?: bo
       )}
       {label && (
         // Well below the threshold: on a steady approach that is right under the aircraft symbol's wings.
-        <text x={label[0]} y={label[1] + 38} fontSize={10} textAnchor="middle" fill="#ffffff" fontWeight={700}
+        // Off to a side (crabbed, turning onto final): beside it, towards the middle, not under the tapes.
+        <text x={Math.abs(label[0]) > LABEL_ASIDE_PX ? label[0] - Math.sign(label[0]) * 14 : label[0]}
+          y={Math.abs(label[0]) > LABEL_ASIDE_PX ? label[1] + 4 : label[1] + 38} fontSize={10}
+          textAnchor={label[0] > LABEL_ASIDE_PX ? 'end' : label[0] < -LABEL_ASIDE_PX ? 'start' : 'middle'} fill="#ffffff" fontWeight={700}
           stroke="#0f172a" strokeWidth={3} paintOrder="stroke" fontFamily="system-ui, sans-serif" data-testid="horizon-runway-label">
           {`RWY ${pic.ident}${pic.nm >= 0.3 ? ` · ${pic.nm.toFixed(1)} NM` : ''}`}
         </text>
@@ -265,6 +268,9 @@ const RunwayDrawing: React.FC<{ pic: RunwayPicture; pxPerDeg: number; ghost?: bo
     </svg>
   );
 };
+
+/** The runway's label goes beside it (towards the middle) once its threshold is this far off centre, px. */
+const LABEL_ASIDE_PX = 45;
 
 /** Brackets round the runway while it is drawn smaller than this, px; they frame at least BRACKET_MIN_PX. */
 const BRACKETS_UNDER_PX = 40, BRACKET_MIN_PX = 18;

@@ -155,3 +155,13 @@ it('the wind on the runway: faint arrows across it and the METAR wind beside the
   expect(wind.querySelectorAll('path').length).toBe(4); // two arrows, each with its halo
   expect(wind).toHaveTextContent('330°/12');
 });
+
+it("the runway's label beside it, towards the middle, when it is off to the right (not under the altitude tape)", () => {
+  const start = { lat: 59.6, lon: 16.6 };
+  const rwy = { ident: '05', start, end: endAlong(start, 0, 900 / 0.3048), widthM: 23, elevationFt: 20 };
+  // Looking 15° left of the runway: it's off to the right.
+  const pic = runwayPicture(rwy, { lat: 59.6 - 0.5 / 60, lon: 16.6, altFt: 20 + 200, trackDeg: -15 });
+  render(<Attitude speedKt={65} altFt={220} vsFpm={-400} trackDeg={345} bankDeg={0} turnDps={0} pathDeg={-3} scale={1.5} runway={pic}/>);
+  const label = screen.getByTestId('horizon-runway-label');
+  expect(label.getAttribute('text-anchor')).toBe('end');
+});
