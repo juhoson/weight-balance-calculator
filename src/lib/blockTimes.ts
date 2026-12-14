@@ -20,9 +20,11 @@ export interface BlockLog {
   movingSince: number | null;
   /** The last fix at TAKEOFF_KT or faster: after a landing, about when the wheels touched (the takeoff's speed, mirrored). */
   lastFastAt?: number | null;
+  /** The last fix descending at DESCENT_FPM or more while airborne: the end of the descent is the touchdown. */
+  lastDescentAt?: number | null;
 }
 
-export interface LogFix { lat: number; lon: number; speedKt: number | null; at: number }
+export interface LogFix { lat: number; lon: number; speedKt: number | null; at: number; vsFpm?: number | null }
 
 /** Moving: at least this fast, for at least MOVE_S, and this far from where it stood. */
 const MOVE_KT = 3;
@@ -34,6 +36,10 @@ const TAKEOFF_S = 4;
 /** Landed: below this for LANDED_S after being airborne. */
 const LANDED_KT = 35;
 const LANDED_S = 8;
+/** Descending at least this, ft/min (smoothed), is still in the air: the last such fix is about the touchdown. */
+const DESCENT_FPM = 150;
+/** Either mark counts only this long before slowing below LANDED_KT. */
+const TOUCHDOWN_WITHIN_MS = 60_000;
 /** Stopped: slower than this. On block after standing still this long after landing. */
 const STOPPED_KT = 2;
 export const ON_BLOCK_MS = 4 * 60_000;
@@ -63,6 +69,7 @@ export function nextBlockLog(log: BlockLog, f: LogFix): BlockLog {
   if (kt >= MOVE_KT && moved) l.stop = null;
   l.fastSince = kt >= TAKEOFF_KT ? (l.fastSince ?? f.at) : null;
   if (kt >= TAKEOFF_KT) l.lastFastAt = f.at;
+  if (l.phase === 'airborne' && f.vsFpm != null && f.vsFpm <= -DESCENT_FPM) l.lastDescentAt = f.at;
   l.slowSince = kt < LANDED_KT ? (l.slowSince ?? f.at) : null;
   const held = (since: number | null, s: number) => since != null && f.at - since >= s * 1000;
   const rolling = moved && held(l.movingSince, MOVE_S);
@@ -83,12 +90,13 @@ export function nextBlockLog(log: BlockLog, f: LogFix): BlockLog {
     if (rolling) { l.offBlockAt = l.movingSince; l.phase = 'taxi-out'; }
     break;
   case 'airborne':
-    // Logged once slow for a while, but timed back to slowing through the takeoff's speed: about the
-    // touchdown (below LANDED_KT was well into the rollout, ESSX 12 Dec: 15 s after it).
+    // Logged once slow for a while, but timed back to the touchdown: the end of the descent, or slowing
+    // through the takeoff's speed, whichever came first (below LANDED_KT was well into the rollout, ESSX
+    // 12 Dec: 15 s after it; 45 kt still 7 s after, touching down at 55).
     if (held(l.slowSince, LANDED_S)) {
-      const touched = l.lastFastAt != null && l.slowSince != null && l.lastFastAt <= l.slowSince && l.slowSince - l.lastFastAt <= 60_000
-        ? l.lastFastAt : l.slowSince;
-      l.landingAt = touched; l.landings += 1; l.phase = 'taxi-in';
+      const slow = l.slowSince as number;
+      const marks = [l.lastFastAt, l.lastDescentAt].filter((t): t is number => t != null && t <= slow && slow - t <= TOUCHDOWN_WITHIN_MS);
+      l.landingAt = marks.length > 0 ? Math.min(...marks) : slow; l.landings += 1; l.phase = 'taxi-in';
     }
     break;
   case 'taxi-in':

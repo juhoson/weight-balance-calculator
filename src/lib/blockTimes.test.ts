@@ -56,6 +56,21 @@ describe('block times', () => {
     expect(log.landingAt).toBe(touchdown + 5000);
   });
 
+  it('touching down fast (55 kt, ESSX 14 Dec replay): the end of the descent, not slowing through 45 kt', () => {
+    let log = newBlockLog(), t = 0, lon = 17;
+    const step = (kt: number, vsFpm: number | null) => {
+      t += 1000; lon += 0.0003;
+      log = nextBlockLog(log, { lat: 59, lon, speedKt: kt, at: t, vsFpm });
+    };
+    for (let i = 0; i < 10; i++) step(10, 0);
+    for (let i = 0; i < 300; i++) step(90, 0);
+    for (let i = 0; i < 60; i++) step(65, -500); // final
+    const touchdown = t + 1000;
+    for (const kt of [55, 54, 52, 51, 50, 48, 47, 46, 44, 43, 42, 40, 38, 37, 35, 34, 33, 31, 29, 28, 26, 24, 21, 20]) step(kt, kt === 55 ? -200 : -40);
+    for (let i = 0; i < 20; i++) step(8, 0);
+    expect(log.landingAt).toBe(touchdown);
+  });
+
   it('GPS drift while parked is not off block, and unknown speed is skipped', () => {
     let log = newBlockLog();
     for (let t = 1; t < 300; t++) log = nextBlockLog(log, { lat: 59 + (t % 2) * 0.00005, lon: 17, speedKt: t % 2 ? 4 : 0, at: t * 1000 });
