@@ -107,6 +107,17 @@ it('without a connection keeps everything on the device, tries again with pauses
   expect(again.state()).toEqual({ status: 'sending', sentAt: t, queued: 0 });
 });
 
+it('a 401 (a token refresh lost to a server restart) is tried again, not taken as the end', async () => {
+  const { api, sent, setFail } = fakeApi();
+  setFail(401);
+  const u = uploader(api);
+  u.record(fix(t)); u.open(); await settle();
+  expect(u.state().status).not.toBe('stopped');
+  setFail(null);
+  t += 6000; u.record(fix(t)); u.tick(); await settle();
+  expect(sent.flatMap(b => b.points)).toHaveLength(2);
+});
+
 it('stops for good when the server refuses (no consent there), and a bad batch only drops that batch', async () => {
   const a = fakeApi();
   a.setFail(403);

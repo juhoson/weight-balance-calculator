@@ -59,8 +59,12 @@ interface Stored {
   stopped: boolean;
 }
 
-/** An HTTP status the server refused with for good (not a connection problem): sending stops. */
-const FINAL = new Set([401, 403, 404, 409]);
+/**
+ * An HTTP status the server refused with for good (not a connection problem): sending stops. Not 401:
+ * one comes when a token refresh fails as the server restarts (a deploy) and the batch goes out without
+ * one; signed out for real, the uploader is turned off (setAllowed) anyway.
+ */
+const FINAL = new Set([403, 404, 409]);
 
 export interface UploaderOptions {
   flightId: string;
