@@ -69,6 +69,13 @@ export const TimesTable: React.FC<{ times: BlockTimes; dark?: boolean }> = ({ ti
             <td className={`py-0.5 text-right ${muted}`}>{t ? `${localTime(t)} local` : 'not recorded'}</td>
           </tr>
         ))}
+        {times.landings != null && (
+          <tr data-testid="landings-count">
+            <td className="py-0.5 pr-3">Landings</td>
+            <td className="py-0.5 pr-3 text-right font-semibold">{times.landings}</td>
+            <td className={`py-0.5 text-right ${muted}`}>{times.landings > 1 ? 'touch-and-goes included' : 'for the logbook'}</td>
+          </tr>
+        )}
         <tr className={dark ? 'border-t border-slate-700' : 'border-t border-neutral-300'}>
           <td className="pt-1 pr-3">Block time</td>
           <td className="pt-1 pr-3 text-right font-semibold">{hhmm(times.offBlock, times.onBlock) ?? '–'}</td>
@@ -77,7 +84,7 @@ export const TimesTable: React.FC<{ times: BlockTimes; dark?: boolean }> = ({ ti
         <tr>
           <td className="py-0.5 pr-3">Flight time</td>
           <td className="py-0.5 pr-3 text-right font-semibold">{hhmm(times.takeoff, times.landing) ?? '–'}</td>
-          <td className={`py-0.5 text-right ${muted}`}>takeoff to landing{times.landings != null ? ` · ${times.landings} landing${times.landings === 1 ? '' : 's'}` : ''}</td>
+          <td className={`py-0.5 text-right ${muted}`}>takeoff to landing</td>
         </tr>
       </tbody>
     </table>
