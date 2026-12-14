@@ -41,7 +41,8 @@ import { avoidOptions, type AvoidHandler, crossingContext, withEffects } from '.
 import { useAirspaces } from '../lib/useAirspaces';
 import { notamAirspaces, useNotams } from '../lib/notams';
 import NotamPanel from './route/NotamPanel';
-import EnroutePanel from './route/EnroutePanel';
+import EnroutePanel, { CruiseAndDeparture } from './route/EnroutePanel';
+import About from './ui/About';
 import { swedenControlAlong } from '../lib/swedenControl';
 import {useAltitudeForecasts, useClimbRates, useCruiseAltitude, useEnrouteForecast, useForecastsAt, useSuggestMax, validAltitude, validRate} from '../lib/useEnrouteForecast';
 import {type OkPlan, suggestAltitudes} from '../lib/suggestAltitude';
@@ -1266,6 +1267,9 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
               arrival={arrivalPlan}
               landingOptions={landingOptions}
               onLandingChange={runway => setLandingChoice(trip && runway ? { code: trip.arrival.code, runway } : null)}
+              planInputs={trip && cruiseKt > 0 && (
+                <CruiseAndDeparture altitudeFt={altitudeFt} onAltitudeChange={setAltitudeFt} departure={departure} onDepartureChange={setDeparture}/>
+              )}
               defaultNote={route.from && route.from === homeAirport && metaNow?.kind === 'airframe'
                 ? (metaNow.homeAirportOwn || !homeClub ? `${metaNow.registration}'s home airfield` : `${homeClub}'s home airfield`)
                 : route.from && route.from === locatedCode ? 'Nearest airport to your location' : null}
@@ -1281,6 +1285,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
                 onAltitudeChange={setAltitudeFt}
                 departure={departure}
                 onDepartureChange={setDeparture}
+                inputsAbove
                 blockedReason={blockedReason}
                 forecast={forecast}
                 plan={windPlan}
@@ -1312,15 +1317,15 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
                 <Navigation className="mr-1 h-4 w-4"/> {hasRoute ? 'Navigation mode' : 'Navigate without a route'}
               </Button>
               {userId !== null && <React.Suspense fallback={null}><MyFlightsButton/></React.Suspense>}
-              <span className="text-xs text-muted-foreground">
-                {hasRoute
-                  ? <>VFR navigation aid (beta): the route on a moving map with GPS, the airspace you&apos;re in, the frequencies along
-                    the way and the nearest airfields, kept for flying without a connection.</>
-                  : <>VFR navigation aid (beta) without a flight plan: your position on a moving map with the airspace, airfields and
-                    obstacles around you, loaded as you fly.</>}
-                {userId === null && ' Sign in to use it.'}
-              </span>
+              {userId === null && <span className="text-xs text-muted-foreground">Sign in to use it.</span>}
             </div>
+            <About id="route.navigation" label="About navigation mode"><p>
+              {hasRoute
+                ? <>VFR navigation aid (beta): the route on a moving map with GPS, the airspace you&apos;re in, the frequencies along
+                  the way and the nearest airfields, kept for flying without a connection.</>
+                : <>VFR navigation aid (beta) without a flight plan: your position on a moving map with the airspace, airfields and
+                  obstacles around you, loaded as you fly.</>}
+            </p></About>
           </Section>
 
           <Section step={4} title="Fuel and flight" className={onStep(3)}>

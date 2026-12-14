@@ -4,6 +4,9 @@ import { heightsAlong } from '../../lib/heightAboveGround';
 import type { RouteObstacle } from '../../lib/obstacles';
 import HeightPanel, { LowRouteWarning, type RouteClearance } from './HeightAboveGround';
 
+// The fine print is behind "About": opened, as a pilot who reads it would.
+beforeEach(() => { localStorage.setItem('about.route.height', 'open'); });
+
 const at = (cruiseFt: number, more: Partial<RouteClearance> = {}): RouteClearance => ({
   heights: heightsAlong(Array.from({ length: 41 }, (_, nm) => ({ nm, ft: nm === 20 ? 2700 : 500 })),
     [{ nm: 0, ft: cruiseFt }, { nm: 40, ft: cruiseFt }], 40),

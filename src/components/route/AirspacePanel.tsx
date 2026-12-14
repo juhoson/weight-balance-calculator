@@ -9,6 +9,7 @@ import type { Frequency } from '../../types/route';
 import { SWEDEN_CONTROL_URL, type SwedenControlLeg, swedenControlText } from '../../lib/swedenControl';
 import { type AvoidHandler, canAvoid, holdFor } from '../../lib/avoidAirspace';
 import AvoidAirspace from './AvoidAirspace';
+import About from '../ui/About';
 
 interface AirspacePanelProps {
   state: AirspacesState;
@@ -144,11 +145,11 @@ const AirspacePanel: React.FC<AirspacePanelProps> = ({ state, checks, basis, swe
           )}
         </>
       )}
-      <p className="text-[11px] text-muted-foreground">
+      <About id="route.airspace"><p>
         From openAIP, maintained by volunteers: check the AIP, the charts, NOTAMs and which areas are active.
         Flight levels are compared as altitudes; AGL limits depend on the ground, so they count as close within 1,000 ft.
         A frequency marked &quot;from&quot; an airport is that airport&apos;s, as the area has none of its own in openAIP.
-      </p>
+      </p></About>
     </section>
   );
 };

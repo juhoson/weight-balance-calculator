@@ -74,3 +74,37 @@ it('links airports to their NOTAMs, but not en route stations', () => {
     maxCrosswindKt={17}/>);
   expect(screen.queryByRole('link', { name: /NOTAMs/ })).not.toBeInTheDocument();
 });
+
+describe('departure and arrival as one row', () => {
+  beforeEach(() => localStorage.clear());
+  const point = { role: 'DEPARTURE' as const, alongTrackNm: 0, station: { code: 'ESSX', name: 'x', distanceNm: 0 }, metar: northWind('ESSX'), taf: null };
+
+  it('closed: the wind, visibility, ceiling, QNH and the best runway\'s wind; opened to the full card, remembered', () => {
+    const { unmount } = render(<WeatherCard point={point} airport={essx} maxCrosswindKt={17} now={summer} collapsibleId="departure"/>);
+    const row = screen.getByTestId('weather-summary');
+    expect(row).toHaveTextContent('340° 12 kt · ≥10 km · ceiling 2000 ft · QNH 1024');
+    expect(row).toHaveTextContent('Runway 34');
+    expect(row).toHaveTextContent('12 head · 0 cross');
+    expect(screen.queryByRole('img', { name: /across runway/ })).toBeNull(); // the drawing is in the details
+    fireEvent.click(screen.getByRole('button', { name: /Details/ }));
+    expect(screen.getByRole('img', { name: /across runway 34/ })).toBeInTheDocument();
+    unmount();
+    render(<WeatherCard point={point} airport={essx} maxCrosswindKt={17} now={summer} collapsibleId="departure"/>);
+    expect(screen.queryByTestId('weather-summary')).toBeNull(); // still open
+  });
+
+  it('a crosswind above the aircraft\'s stays in the closed row, in red', () => {
+    const gusty = { ...point, metar: metar('ESSX', { raw: 'METAR ESSX 201150Z 07020KT 9999 FEW030 04/02 Q1024', windDirTrue: 70, windKt: 20 }) };
+    render(<WeatherCard point={gusty} airport={essx} maxCrosswindKt={5} now={summer} collapsibleId="departure"/>);
+    expect(screen.getByTestId('weather-summary')).toHaveTextContent(/demonstrated crosswind of 5 kt/);
+  });
+
+  it('the arrival: the landing runway chooser in the row, with the wind on the chosen runway', () => {
+    render(<WeatherCard point={{ ...point, role: 'ARRIVAL' }} airport={essx} maxCrosswindKt={17} now={summer} collapsibleId="arrival"
+      runway="16" runwayControl={<span>Landing runway chooser</span>}/>);
+    const row = screen.getByTestId('weather-summary');
+    expect(row).toHaveTextContent('Landing runway chooser');
+    expect(row).toHaveTextContent('tail'); // a north wind on 16
+    expect(row).not.toHaveTextContent('Runway 34');
+  });
+});

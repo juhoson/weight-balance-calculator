@@ -7,6 +7,7 @@ import {
   heightText, heightUnknown, OBSTACLE_CORRIDOR_NM, OBSTACLE_MARGIN_FT, obstacleKind, obstaclesAiracText, obstaclesAlong, obstaclesOutOfDate, type RouteObstacle,
 } from '../../lib/obstacles';
 import { useObstacles } from '../../lib/worldObstacles';
+import About from '../ui/About';
 
 type At = { lat: number; lon: number };
 const ft = (n: number) => Math.round(n).toLocaleString('en');
@@ -71,12 +72,17 @@ const ObstaclePanel: React.FC<{ route: At[]; path: PathPoint[]; basis: string }>
           <ul className="space-y-0.5">{others.map((o, i) => <Row key={i} o={o}/>)}</ul>
         </Curtain>
       )}
-      <p className={stale ? 'text-xs font-semibold text-amber-700 dark:text-amber-400' : 'text-xs text-muted-foreground'}>
+      {stale && (
+        <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+          Sweden&apos;s obstacle list ({obstaclesAiracText(data.dates)}) is out of date: check the AIP.
+        </p>
+      )}
+      <About id="route.obstacles"><p>
         Sweden: AIP ENR 5.4, {obstaclesAiracText(data.dates)}{stale ? ', out of date: check the AIP' : ''}. Only obstacles of 100 m or more,
         and LFV notes the list is not complete: lower masts, wind turbines and power lines are not in it.
         Elsewhere: openAIP, from OpenStreetMap contributors. Unofficial, and many obstacles are missing from it. Many wind turbines have no
         height there, or only their hub&apos;s: their tops are taken high, but a wrong height can still be too low. Check the AIP.
-      </p>
+      </p></About>
     </section>
   );
 };

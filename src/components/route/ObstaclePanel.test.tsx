@@ -3,6 +3,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import ObstaclePanel from './ObstaclePanel';
 import { loadObstacles } from '../../lib/obstacles';
 
+// The fine print is behind "About": opened, as a pilot who reads it would.
+beforeEach(() => { localStorage.setItem('about.route.obstacles', 'open'); });
+
 jest.mock('../../lib/obstacles', () => ({ ...jest.requireActual('../../lib/obstacles'), loadObstacles: jest.fn() }));
 
 const route = [{ lat: 60, lon: 15 }, { lat: 60, lon: 15.5 }];

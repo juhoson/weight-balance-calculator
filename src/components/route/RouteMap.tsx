@@ -14,6 +14,7 @@ import type { ArrivalPlan } from '../../lib/arrival';
 import { cellsIn, loadCell } from '../../lib/worldObstacles';
 import { loadObstacles, type Obstacle, obstaclePopup, obstaclesIn, obstacleSvg, obstacleText } from '../../lib/obstacles';
 import { courseDeg, distanceNm } from '../../lib/openMeteo';
+import About from '../ui/About';
 
 export interface MapAirport {
   code: string;
@@ -771,17 +772,20 @@ const RouteMap: React.FC<RouteMapProps> = ({
           </div>
         )}
       </div>
-      {!planner && <p className="text-[11px] text-muted-foreground">
+      {!planner && status !== undefined && !status?.airspace && (
+        <p className="text-[11px] text-muted-foreground">Airspace is not available right now; the map shows the route only.</p>
+      )}
+      {!planner && <About id="route.map" label="Using the map"><p>
         {status?.airspace
           ? `Tap the map for the airspace and frequencies there${editable ? ', or to add a waypoint' : ''}. Airspace from openAIP, maintained by volunteers: check the AIP, the official charts and NOTAMs.`
-          : status === undefined ? '' : 'Airspace is not available right now; the map shows the route only.'}
+          : ''}
         {!L.Browser.mobile && shown.length > 1 && ' Hover a leg for its length and course.'}
         {editable && ` ${L.Browser.mobile ? 'Tap' : 'Click'} ${labels[0]} to plot a new course from it, point by point.`}
         {canMoveArrival && ` Drag ${labels[labels.length - 1]} onto another airport to fly there instead.`}
         {area.airports.length > 0 && ' Airports in view are green dots: tap one, or a reporting point, to route via it.'}
         {editable && ' Drag a waypoint to move it, or a white dot in the middle of a leg to add one; drop it on an airport or reporting point (blue triangle) to use it, or tap a reporting point to route via it.'}
         {L.Browser.mobile && ' Use two fingers to move the map.'}
-      </p>}
+      </p></About>}
     </div>
   );
 };

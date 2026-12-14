@@ -2,6 +2,7 @@ import React from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { enroute, type HeightPoint, lowestHeight, lowStretches, type LowStretch } from '../../lib/heightAboveGround';
 import { heightUnknown, OBSTACLE_MARGIN_FT, obstacleKind, type RouteObstacle } from '../../lib/obstacles';
+import About from '../ui/About';
 
 /** The route's planned path against the ground and the obstacles, as it is now. */
 export interface RouteClearance {
@@ -102,11 +103,11 @@ const HeightPanel: React.FC<{ clearance: RouteClearance; legs: Array<{ from: str
           {perLeg.map((l, i) => l.lowest && <li key={i} className="tabular-nums">{l.name}: lowest {aglText(l.lowest)}</li>)}
         </ul>
       )}
-      <p className="text-xs text-muted-foreground">
+      <About id="route.height"><p>
         Red under 500 ft, amber under 1,000 ft. Near the departure and arrival (3 NM, less on a short route), only ground above the path is warned
         of. Straight below the route only, from samples of a 90 m elevation model{spacingText(c.heights)}: higher ground between them or beside the
         route is missed, so check the chart. Trees and buildings are not counted.
-      </p>
+      </p></About>
     </section>
   );
 };

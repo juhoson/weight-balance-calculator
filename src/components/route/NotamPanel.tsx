@@ -3,6 +3,7 @@ import { FileWarning, TriangleAlert } from 'lucide-react';
 import Curtain from '../ui/Curtain';
 import { notamsForRoute, notamTimes } from '../../lib/notams';
 import type { Notam, NotamBulletin, RouteWeather } from '../../types/route';
+import About from '../ui/About';
 
 const Item: React.FC<{ n: Notam }> = ({ n }) => (
   <li className="border-t border-border pt-1.5 first:border-0 first:pt-0">
@@ -59,10 +60,10 @@ const NotamPanel: React.FC<{ bulletin: NotamBulletin; trip: RouteWeather; from: 
           )}
         </Curtain>
       ) : r.areas.length === 0 && <p className="text-sm text-muted-foreground">None for the route&apos;s aerodromes or along it in the bulletin.</p>}
-      <p className="text-[11px] text-muted-foreground">
+      <About id="route.notams"><p>
         From LFV&apos;s VFR bulletin for the Swedish FIR (ESAA FIR VFR 24hr){issued ? `, made ${issued.toISOString().slice(11, 16)}Z ${issued.getUTCDate()} ${issued.toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}` : ''}:
         {' '}NOTAMs in force during the flight. Aerodromes outside Sweden aren&apos;t in it. Get the official briefing before flight.
-      </p>
+      </p></About>
     </section>
   );
 };

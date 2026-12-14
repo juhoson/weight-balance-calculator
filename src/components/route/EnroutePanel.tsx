@@ -34,6 +34,8 @@ interface EnroutePanelProps {
   /** datetime-local value; empty = now. */
   departure: string;
   onDepartureChange: (value: string) => void;
+  /** The cruise altitude and departure time are set further up, with the route: not repeated here. */
+  inputsAbove?: boolean;
   /** Why the forecast isn't asked for (the loading or fuel doesn't work out); null when it is. */
   blockedReason: string | null;
   forecast: EnrouteForecastState;
@@ -68,37 +70,46 @@ export function localInputValue(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** Cruise altitude and departure time; the route flown in the forecast as a profile and a nav log. */
-const EnroutePanel: React.FC<EnroutePanelProps> = ({
-  reported, arrivalFt, obstacles, terrainProfile, heights, altitudeFt, onAltitudeChange, departure, onDepartureChange, blockedReason, forecast, plan, tasKt, vyKt, climbRates,
-  onClimbRatesChange, airspaces, avoid, suggestions = null, suggestMaxFt, onSuggestMaxChange, holds = [], onHoldsChange,
-}) => {
+/** Cruise altitude and departure time: they decide the wind, the flight time and the fuel. */
+export const CruiseAndDeparture: React.FC<{
+  altitudeFt: number; onAltitudeChange: (ft: number) => void; departure: string; onDepartureChange: (value: string) => void;
+}> = ({ altitudeFt, onAltitudeChange, departure, onDepartureChange }) => {
   const now = new Date();
   const maxDeparture = new Date(now.getTime() + 46 * 3600_000);
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <FormItem>
+        <FormLabel htmlFor="cruise-altitude">Cruise altitude</FormLabel>
+        <NumberInput id="cruise-altitude" value={altitudeFt} step={500} unit="ft" onChange={onAltitudeChange}/>
+        {!validAltitude(altitudeFt) && (
+          <p className="text-xs text-red-600">Between {ft(MIN_ALTITUDE_FT)} and {ft(MAX_ALTITUDE_FT)} ft.</p>
+        )}
+      </FormItem>
+      <FormItem>
+        <FormLabel htmlFor="departure-time">Departure (local time)</FormLabel>
+        <div className="flex gap-2">
+          <Input id="departure-time" type="datetime-local" className="min-w-0 flex-1"
+            value={departure || localInputValue(now)} min={localInputValue(now)} max={localInputValue(maxDeparture)}
+            onChange={e => onDepartureChange(e.target.value)}/>
+          {departure && <Button type="button" variant="outline" onClick={() => onDepartureChange('')}>Now</Button>}
+        </div>
+      </FormItem>
+    </div>
+  );
+};
+
+/** Cruise altitude and departure time; the route flown in the forecast as a profile and a nav log. */
+const EnroutePanel: React.FC<EnroutePanelProps> = ({
+  reported, arrivalFt, obstacles, terrainProfile, heights, altitudeFt, onAltitudeChange, departure, onDepartureChange, inputsAbove = false, blockedReason, forecast, plan, tasKt, vyKt, climbRates,
+  onClimbRatesChange, airspaces, avoid, suggestions = null, suggestMaxFt, onSuggestMaxChange, holds = [], onHoldsChange,
+}) => {
   const { data } = forecast;
   const warnings = plan?.ok ? warningsOf(plan.segments, altitudeFt) : null;
 
   return (
     <div className="min-w-0 space-y-3 rounded-lg border border-border p-3">
       <h3 className="flex items-center gap-2 text-sm font-semibold"><Wind className="h-4 w-4"/> En-route forecast</h3>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <FormItem>
-          <FormLabel htmlFor="cruise-altitude">Cruise altitude</FormLabel>
-          <NumberInput id="cruise-altitude" value={altitudeFt} step={500} unit="ft" onChange={onAltitudeChange}/>
-          {!validAltitude(altitudeFt) && (
-            <p className="text-xs text-red-600">Between {ft(MIN_ALTITUDE_FT)} and {ft(MAX_ALTITUDE_FT)} ft.</p>
-          )}
-        </FormItem>
-        <FormItem>
-          <FormLabel htmlFor="departure-time">Departure (local time)</FormLabel>
-          <div className="flex gap-2">
-            <Input id="departure-time" type="datetime-local" className="min-w-0 flex-1"
-              value={departure || localInputValue(now)} min={localInputValue(now)} max={localInputValue(maxDeparture)}
-              onChange={e => onDepartureChange(e.target.value)}/>
-            {departure && <Button type="button" variant="outline" onClick={() => onDepartureChange('')}>Now</Button>}
-          </div>
-        </FormItem>
-      </div>
+      {!inputsAbove && <CruiseAndDeparture altitudeFt={altitudeFt} onAltitudeChange={onAltitudeChange} departure={departure} onDepartureChange={onDepartureChange}/>}
       <Curtain id="enroute.rates" title="Climb and descent rates"
         summary={`${ft(climbRates.climbFpm)} ft/min up at Vy ${vyKt} kt · ${ft(climbRates.descentFpm)} ft/min down`}>
         <div className="grid gap-3 sm:grid-cols-2">

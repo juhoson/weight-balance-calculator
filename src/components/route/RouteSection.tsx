@@ -12,6 +12,7 @@ import ShareRouteButton from './ShareRouteDialog';
 import ImportFlightPlanButton, { MAX_IMPORTED_WAYPOINTS } from './ImportFlightPlanDialog';
 import { Button } from '../ui/Button';
 import Curtain from '../ui/Curtain';
+import About from '../ui/About';
 import { stationOf, weatherAlong } from '../../lib/weatherAlong';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 import type { RouteWeatherState } from '../../lib/useRouteWeather';
@@ -52,6 +53,8 @@ interface RouteSectionProps {
   arrival?: ArrivalPlan | null;
   landingOptions?: RunwayEnd[];
   onLandingChange?: (runway: string | null) => void;
+  /** Cruise altitude and departure time: set with the airports, as they decide the wind, time and fuel. */
+  planInputs?: React.ReactNode;
 }
 
 const pad3 = (n: number) => String(Math.round(n)).padStart(3, '0');
@@ -59,7 +62,7 @@ const pad3 = (n: number) => String(Math.round(n)).padStart(3, '0');
 /** Departure, waypoints and arrival, and the weather at each and along the way. */
 const RouteSection: React.FC<RouteSectionProps> = ({
   route, onChange, altitudes, onLoad, weather, maxCrosswindKt, onUseLocation, locating, locationError, defaultNote, signedIn, climb, registration = null,
-  arrival = null, landingOptions = [], onLandingChange, clearance = null, onPlanning,
+  arrival = null, landingOptions = [], onLandingChange, clearance = null, onPlanning, planInputs = null,
 }) => {
   const { data } = weather;
   // From the takeoff runway's threshold, out on the runway heading to 700 ft before turning on
@@ -104,6 +107,33 @@ const RouteSection: React.FC<RouteSectionProps> = ({
   const isLocal = data && data.distanceNm === 0;
   const [planner, setPlanner] = React.useState(false);
   const legs = data?.legs ?? [];
+  const along = data && data.weatherAvailable ? weatherAlong(data.points, !!isLocal) : null;
+  /** The landing runway is chosen in the arrival's weather row when there is one; else on its own. */
+  const arrivalCardShown = !!along?.arrival;
+  const landingControl = data && !isLocal && arrival && (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="landing-runway">
+      <label htmlFor="landing-runway" className="font-medium">Landing runway</label>
+      <select id="landing-runway" value={arrival.landing.runway}
+        onChange={e => onLandingChange?.(e.target.value)}
+        className="rounded-md border border-input bg-background px-2 py-1 text-sm">
+        {landingOptions.map(o => <option key={o.runway} value={o.runway}>{o.runway}</option>)}
+      </select>
+      <span className="text-xs text-muted-foreground">
+        {arrival.landing.by === 'wind' ? 'into the wind' : arrival.landing.by === 'course' ? 'in line with the way in (no wind reported)' : 'your choice'}
+        {arrival.landing.by === 'chosen' && onLandingChange && (
+          <> · <button type="button" className="underline" onClick={() => onLandingChange(null)}>by the wind</button></>
+        )}
+      </span>
+    </span>
+  );
+  const landingAbout = data && !isLocal && arrival && (
+    <About id="route.arrival" label="How the arrival is planned"><p>
+      {arrival.kind === 'circuit'
+        ? `No control zone: the route ends with the standard join, 45° onto the ${arrival.side === 'LEFT' ? 'left' : 'right'}-hand downwind, then base and final to the threshold${arrival.side === 'LEFT' ? ' (left: the standard; openAIP gives no other)' : ''}. Join as the field's procedures say.`
+        : 'In a control zone: planned as a 3 NM final to the threshold; join as ATC clears you.'}
+      {' '}The route's distance and fuel are counted to the field.
+    </p></About>
+  );
 
   return (
     <div className="space-y-4">
@@ -162,6 +192,8 @@ const RouteSection: React.FC<RouteSectionProps> = ({
           </div>
         )}
       </div>
+
+      {planInputs}
 
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <AddWaypoint disabled={!route.from || route.via.length >= MAX_WAYPOINTS} onAdd={code => setVia([...route.via, code])}/>
@@ -247,26 +279,10 @@ const RouteSection: React.FC<RouteSectionProps> = ({
           </>
         );
       })()}
-      {data && !isLocal && arrival && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="landing-runway">
-          <label htmlFor="landing-runway" className="font-medium">Landing runway</label>
-          <select id="landing-runway" value={arrival.landing.runway}
-            onChange={e => onLandingChange?.(e.target.value)}
-            className="rounded-md border border-input bg-background px-2 py-1 text-sm">
-            {landingOptions.map(o => <option key={o.runway} value={o.runway}>{o.runway}</option>)}
-          </select>
-          <span className="text-muted-foreground">
-            {arrival.landing.by === 'wind' ? 'into the wind (METAR)' : arrival.landing.by === 'course' ? 'in line with the way in (no wind reported)' : 'your choice'}
-            {arrival.landing.by === 'chosen' && onLandingChange && (
-              <> · <button type="button" className="underline" onClick={() => onLandingChange(null)}>by the wind</button></>
-            )}
-          </span>
-          <p className="w-full text-xs text-muted-foreground">
-            {arrival.kind === 'circuit'
-              ? `No control zone: the route ends with the standard join, 45° onto the ${arrival.side === 'LEFT' ? 'left' : 'right'}-hand downwind, then base and final to the threshold${arrival.side === 'LEFT' ? ' (left: the standard; openAIP gives no other)' : ''}. Join as the field's procedures say.`
-              : 'In a control zone: planned as a 3 NM final to the threshold; join as ATC clears you.'}
-            {' '}The route's distance and fuel are counted to the field.
-          </p>
+      {data && !isLocal && arrival && !arrivalCardShown && (
+        <div className="space-y-1 text-sm">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">{landingControl}</div>
+          {landingAbout}
         </div>
       )}
       {weather.error && <p className="text-sm text-red-600" role="alert">{weather.error}</p>}
@@ -279,8 +295,8 @@ const RouteSection: React.FC<RouteSectionProps> = ({
         <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin"/> Loading weather…</p>
       )}
 
-      {data && data.weatherAvailable && (() => {
-        const w = weatherAlong(data.points, !!isLocal);
+      {data && along && (() => {
+        const w = along;
         const card = (p: RoutePoint, i: number) => (
           <WeatherCard
             key={`${p.role}-${i}`}
@@ -289,6 +305,9 @@ const RouteSection: React.FC<RouteSectionProps> = ({
               : p.role === 'DEPARTURE' ? data.departure : p.role === 'ARRIVAL' ? data.arrival : undefined}
             maxCrosswindKt={maxCrosswindKt}
             label={p.airportCode ? named.get(p.airportCode) : undefined}
+            collapsibleId={p.role === 'DEPARTURE' || p.role === 'ARRIVAL' ? p.role.toLowerCase() : undefined}
+            runwayControl={p.role === 'ARRIVAL' && landingControl ? landingControl : undefined}
+            runway={p.role === 'ARRIVAL' ? arrival?.landing.runway : undefined}
           />
         );
         const pointName = (p: RoutePoint) => (p.airportCode ? named.get(p.airportCode) ?? p.airportCode : `${Math.round(p.alongTrackNm)} NM`);
@@ -307,9 +326,10 @@ const RouteSection: React.FC<RouteSectionProps> = ({
               </p>
             )}
             {w.arrival && card(w.arrival, w.along.length + 1)}
-            <p className="text-[11px] text-muted-foreground">
+            {w.arrival && landingAbout}
+            <About id="route.weather" label="About the weather"><p>
             Weather from aviationweather.gov (NOAA). For planning only - get an official briefing before flight.
-            </p>
+            </p></About>
           </div>
         );
       })()}

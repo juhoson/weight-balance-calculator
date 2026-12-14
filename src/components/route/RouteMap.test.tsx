@@ -2,6 +2,9 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { fetchMapArea, fetchMapStatus, fetchPointInfo, nearestAirports } from '../../api/backend';
 
+// The fine print is behind "About": opened, as a pilot who reads it would.
+beforeEach(() => { localStorage.setItem('about.route.map', 'open'); });
+
 // Leaflet draws lines in SVG only where the browser has createSVGRect, which jsdom lacks.
 (window.SVGSVGElement.prototype as unknown as { createSVGRect: () => object }).createSVGRect = () => ({});
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -259,6 +262,7 @@ describe('with the map laid out', () => {
 
   test('the IFR/GNSS fixes in view, from the AIP: one can be routed via; switched off in the layers', async () => {
     localStorage.clear();
+    localStorage.setItem('about.route.map', 'open');
     (fetchMapStatus as jest.Mock).mockResolvedValue({ airspace: false, minZoom: 4, maxZoom: 14 });
     const onChange = jest.fn();
     const { container } = render(<RouteMap airports={route} onWaypointsChange={onChange}/>);
@@ -279,6 +283,7 @@ describe('with the map laid out', () => {
 
   test('the radio navaids in view: ident and frequency, details when tapped; switched off in the layers', async () => {
     localStorage.clear();
+    localStorage.setItem('about.route.map', 'open');
     (fetchMapStatus as jest.Mock).mockResolvedValue({ airspace: false, minZoom: 4, maxZoom: 14 });
     const { container } = render(<RouteMap airports={route}/>);
     expect(await screen.findByText('ARS 112.80')).toBeInTheDocument();
