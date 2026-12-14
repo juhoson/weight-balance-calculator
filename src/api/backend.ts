@@ -207,7 +207,7 @@ export function saveTrack(name: string, points: TrackPoint[], times?: BlockTimes
 }
 
 /** Feedback on the app (POST /api/feedback), signed in or not; the track only if the pilot chose to send it. */
-export type FeedbackIssue = 'map' | 'horizon' | 'warnings' | 'taxi' | 'weather' | 'gps' | 'other';
+export type FeedbackIssue = 'map' | 'horizon' | 'warnings' | 'taxi' | 'weather' | 'gps' | 'other' | 'wb' | 'planning' | 'navigation';
 export interface FeedbackRequest {
   rating: 'good' | 'bad' | null; issues: FeedbackIssue[]; message: string | null; platform: string;
   appVersion: string | null; flightName: string | null; demo: boolean; track: TrackPoint[] | null;

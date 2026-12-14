@@ -41,3 +41,16 @@ it("\"Don't ask after flights\" stops the asking", () => {
   fireEvent.click(screen.getByRole('button', { name: "Don't ask after flights" }));
   expect(JSON.parse(localStorage.getItem('navFeedback.v1') ?? '{}').off).toBe(true);
 });
+
+it('from the footer: about the whole app, the planner\'s parts to tick, no flight, no "don\'t ask"', async () => {
+  const sent = jest.fn();
+  render(<FeedbackCard asked={false} anywhere flightName={null} points={[]} onSent={sent}/>);
+  expect(screen.getByText('How is the app working for you?')).toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: "Don't ask after flights" })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Weight and balance' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+  await screen.findByText(/feedback was sent/);
+  expect(sendFeedback).toHaveBeenCalledWith(expect.objectContaining({ issues: ['wb'], flightName: null, track: null }));
+  expect(sent).toHaveBeenCalled();
+});

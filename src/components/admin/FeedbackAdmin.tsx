@@ -3,6 +3,7 @@ import { deleteFeedback, downloadFeedbackTrack, type FeedbackView, listFeedback 
 
 const ISSUE_NAMES: Record<string, string> = {
   map: 'Map', horizon: 'Horizon', warnings: 'Warnings', taxi: 'Taxi', weather: 'Weather/NOTAMs', gps: 'GPS', other: 'Other',
+  wb: 'Weight and balance', planning: 'Route planning', navigation: 'Navigation',
 };
 
 /** Site admins: the feedback pilots sent from the app, newest first, with the track when they included it. */

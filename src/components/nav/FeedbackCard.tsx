@@ -4,9 +4,14 @@ import { type FeedbackIssue, sendFeedback, type TrackPoint } from '../../api/bac
 import { stopAsking } from '../../lib/feedbackPrompt';
 import { isNative, nativePlatform } from '../../lib/native';
 
-const ISSUES: Array<[FeedbackIssue, string]> = [
+const FLIGHT_ISSUES: Array<[FeedbackIssue, string]> = [
   ['map', 'Map'], ['horizon', 'Horizon view'], ['warnings', 'Warnings'], ['taxi', 'Taxi and airport map'],
   ['weather', 'Weather and NOTAMs'], ['gps', 'GPS and position'], ['other', 'Something else'],
+];
+/** From the footer, not after a flight: the planner's parts too. */
+const APP_ISSUES: Array<[FeedbackIssue, string]> = [
+  ['wb', 'Weight and balance'], ['planning', 'Route planning'], ['weather', 'Weather and NOTAMs'], ['map', 'Map'],
+  ['navigation', 'Navigation'], ['other', 'Something else'],
 ];
 
 async function appVersion(): Promise<string | null> {
@@ -24,8 +29,13 @@ async function appVersion(): Promise<string | null> {
  * How the app did on this flight, under the debrief: open when asked (the first flights, then every
  * fifth), a link otherwise. The track is sent only if ticked.
  */
-const FeedbackCard: React.FC<{ asked: boolean; flightName: string; points: TrackPoint[]; demo?: boolean }> = ({ asked, flightName, points, demo }) => {
-  const [open, setOpen] = React.useState(asked);
+const FeedbackCard: React.FC<{
+  asked: boolean; flightName: string | null; points: TrackPoint[]; demo?: boolean;
+  /** From the footer: about the whole app, always open, never "don't ask after flights". */
+  anywhere?: boolean; onSent?: () => void;
+}> = ({ asked, flightName, points, demo, anywhere = false, onSent }) => {
+  const [open, setOpen] = React.useState(asked || anywhere);
+  const ISSUES = anywhere ? APP_ISSUES : FLIGHT_ISSUES;
   const [rating, setRating] = React.useState<'good' | 'bad' | null>(null);
   const [issues, setIssues] = React.useState<FeedbackIssue[]>([]);
   const [message, setMessage] = React.useState('');
@@ -48,9 +58,10 @@ const FeedbackCard: React.FC<{ asked: boolean; flightName: string; points: Track
     try {
       await sendFeedback({
         rating, issues, message: message.trim() || null, platform: nativePlatform(), appVersion: await appVersion(),
-        flightName: flightName.slice(0, 100), demo: !!demo, track: withTrack && points.length >= 2 ? points : null,
+        flightName: flightName ? flightName.slice(0, 100) : null, demo: !!demo, track: withTrack && points.length >= 2 ? points : null,
       });
       setState('sent');
+      onSent?.();
     } catch {
       setState('failed');
     }
@@ -59,7 +70,7 @@ const FeedbackCard: React.FC<{ asked: boolean; flightName: string; points: Track
   return (
     <section className="no-print mx-auto mb-4 max-w-[186mm] px-4" aria-label="Feedback on the app" data-testid="feedback-card">
       <div className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-4">
-        <h2 className="text-sm font-bold uppercase tracking-wide text-neutral-500">How did the app do on this flight?</h2>
+        <h2 className="text-sm font-bold uppercase tracking-wide text-neutral-500">{anywhere ? 'How is the app working for you?' : 'How did the app do on this flight?'}</h2>
         <div className="flex gap-2">
           <button type="button" aria-pressed={rating === 'good'} className={`${chip(rating === 'good')} flex items-center gap-1`}
             onClick={() => setRating(rating === 'good' ? null : 'good')}><ThumbsUp className="h-4 w-4"/> Went well</button>
@@ -88,7 +99,7 @@ const FeedbackCard: React.FC<{ asked: boolean; flightName: string; points: Track
             className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40">
             {state === 'sending' ? 'Sending…' : 'Send feedback'}
           </button>
-          {asked && (
+          {asked && !anywhere && (
             <button type="button" className="text-xs text-neutral-500 underline" onClick={() => { stopAsking(); setState('off'); }}>
               Don't ask after flights
             </button>
