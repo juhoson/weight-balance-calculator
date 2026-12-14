@@ -1457,6 +1457,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
             trip={hasRoute ? trip : null}
             airspaces={routeAirspaces}
             airspacesFetchedAt={airspacesFetchedAt(airspaces.data)}
+            airspacesLoading={airspaces.loading}
             reportingPoints={weather.reportingPoints}
             swedenControl={swedenControl}
             bestGlideKt={perf?.bestGlideSpeed ? Math.round(perf.speedUnit === 'MPH' ? perf.bestGlideSpeed * MPH_TO_KT : perf.bestGlideSpeed) : null}

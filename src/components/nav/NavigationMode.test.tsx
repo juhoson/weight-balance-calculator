@@ -711,6 +711,8 @@ test('the map in the inset turns with the track too, and north up stays north up
     // The square that turns is bigger than its window, which cuts it off.
     expect(map.parentElement).toHaveStyle({ overflow: 'hidden' });
     expect(parseFloat(map.style.width)).toBeGreaterThan(parseFloat((map.parentElement as HTMLElement).style.width));
+    // With the horizon the main view, track up is in the options (it only turns the inset map).
+    if (!screen.queryByRole('button', { name: 'TRK↑' })) fireEvent.click(screen.getByRole('button', { name: /Map and display options/ }));
     fireEvent.click(screen.getByRole('button', { name: 'TRK↑' }));
     expect(map.style.transform).toBe('');
     expect(map).not.toHaveClass('nav-track-up');

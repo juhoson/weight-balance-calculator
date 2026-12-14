@@ -41,6 +41,8 @@ interface AttitudeProps {
    * right of the nose). The flight path marker is drawn that far to the side, where the aircraft is going.
    */
   driftDeg?: number | null;
+  /** The waypoint pointer at the bottom (over the drift words), not the top: a phone, where the top holds the status and buttons. */
+  pointerBelow?: boolean;
   /** Where the wind for the heading came from, for the words under the marker ("ESSX METAR", "forecast"). */
   windFrom?: string | null;
 }
@@ -258,13 +260,29 @@ export const attitudeScale = (w: number, h: number, min = 0.4, max = 1.8) =>
 const Attitude: React.FC<AttitudeProps> = ({
   speedKt, altFt, vsFpm, trackDeg, bankDeg, turnDps, pathDeg, scale, runway = null, fd = null,
   ground = [], lines = [], obstacles = [], traffic = [], waypoint = null, taxi = [], live = false, dim = null,
-  winter = false, driftDeg = null, windFrom = null,
+  winter = false, driftDeg = null, windFrom = null, pointerBelow = false,
 }) => {
   // The same rule as the HUD's horizon line, so the sky and ground meet on it.
   const pitchPx = Math.max(-PITCH_MAX_PX, Math.min(PITCH_MAX_PX, pathDeg * PITCH_PX_PER_DEG)) * scale;
   const tilt = `rotate(${-bankDeg}deg) translateY(${pitchPx}px)`;
   const k = PITCH_PX_PER_DEG * scale;
   const transition = live ? 'none' : 'transform 0.3s linear';
+  // Which way the next waypoint is, from the track: an arrow with its name and distance.
+  const pointer = waypoint && (
+    <div className={`pointer-events-none flex items-center gap-1 whitespace-nowrap rounded bg-slate-950/55 px-1.5 py-0.5 text-cyan-200 ${pointerBelow ? '' : 'absolute left-1/2 top-1 -translate-x-1/2'}`}
+      style={{ fontSize: scale < 0.7 ? 9 : 11 }} data-testid="waypoint-pointer">
+      <svg width={scale < 0.7 ? 12 : 16} height={scale < 0.7 ? 12 : 16} viewBox="-8 -8 16 16" aria-hidden="true"
+        style={{ transform: `rotate(${waypoint.relDeg.toFixed(0)}deg)`, transition }}>
+        <path d="M 0 -7 L 5 4 L 0 1.5 L -5 4 Z" fill="#22d3ee" stroke="#0f172a" strokeWidth={1}/>
+      </svg>
+      <span className="font-semibold tabular-nums">{waypoint.name} · {waypoint.nm < 10 ? waypoint.nm.toFixed(1) : Math.round(waypoint.nm)} NM</span>
+    </div>
+  );
+  const drift = driftDeg != null && Math.abs(driftDeg) >= DRIFT_SHOWN_DEG ? (
+    <span className="block whitespace-nowrap rounded bg-slate-950/55 px-1.5 text-[10px] font-semibold tabular-nums text-green-300" data-testid="drift-label">
+      Nose {Math.round(Math.abs(driftDeg))}° {driftDeg > 0 ? 'left' : 'right'} of track{windFrom ? ` · wind ${windFrom}` : ''}
+    </span>
+  ) : null;
   return (
     <div className="absolute inset-0 overflow-hidden bg-sky-700" data-testid="attitude">
       <div aria-hidden="true" className="absolute left-1/2 top-1/2 h-[4000px] w-[4000px] -translate-x-1/2 -translate-y-1/2">
@@ -340,17 +358,7 @@ const Attitude: React.FC<AttitudeProps> = ({
           <Scene k={k} scale={scale} ground={[]} obstacles={obstacles} traffic={traffic} waypoint={waypoint} layer="above"/>
         </div>
       )}
-      {waypoint && (
-        // Which way the next waypoint is, from the track: an arrow along the top, with its name and distance.
-        <div className="pointer-events-none absolute left-1/2 top-1 flex -translate-x-1/2 items-center gap-1 rounded bg-slate-950/55 px-1.5 py-0.5 text-cyan-200"
-          style={{ fontSize: scale < 0.7 ? 9 : 11 }} data-testid="waypoint-pointer">
-          <svg width={scale < 0.7 ? 12 : 16} height={scale < 0.7 ? 12 : 16} viewBox="-8 -8 16 16" aria-hidden="true"
-            style={{ transform: `rotate(${waypoint.relDeg.toFixed(0)}deg)`, transition }}>
-            <path d="M 0 -7 L 5 4 L 0 1.5 L -5 4 Z" fill="#22d3ee" stroke="#0f172a" strokeWidth={1}/>
-          </svg>
-          <span className="font-semibold tabular-nums">{waypoint.name} · {waypoint.nm < 10 ? waypoint.nm.toFixed(1) : Math.round(waypoint.nm)} NM</span>
-        </div>
-      )}
+      {waypoint && !pointerBelow && pointer}
       <Hud speedKt={speedKt} altFt={altFt} vsFpm={vsFpm} trackDeg={trackDeg} bankDeg={bankDeg} turnDps={turnDps} pathDeg={pathDeg} centred scale={scale}/>
       {runway && (
         <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-[901] h-0 w-0" data-testid="horizon-runway-over-hud"
@@ -373,12 +381,13 @@ const Attitude: React.FC<AttitudeProps> = ({
           </svg>
         </div>
       )}
-      {driftDeg != null && Math.abs(driftDeg) >= DRIFT_SHOWN_DEG && (
-        <span className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 rounded bg-slate-950/55 px-1.5 text-[10px] font-semibold tabular-nums text-green-300"
-          data-testid="drift-label">
-          Nose {Math.round(Math.abs(driftDeg))}° {driftDeg > 0 ? 'left' : 'right'} of track{windFrom ? ` · wind ${windFrom}` : ''}
-        </span>
-      )}
+      {pointerBelow ? (
+        // A phone: the pointer over the drift words, between the tapes' labels.
+        <div className="pointer-events-none absolute bottom-1 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1">
+          {waypoint && pointer}
+          {drift}
+        </div>
+      ) : drift && <div className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2">{drift}</div>}
       {fd && (
         // The command bars: banked to the bank to fly and moved to the climb to fly, both against the
         // aircraft symbol in the middle - fly it into the V.
@@ -442,8 +451,8 @@ const wrap180 = (d: number) => ((((d % 360) + 540) % 360) - 180);
  */
 export const LiveAttitude: React.FC<{
   fix: LiveFix; turnDps: number; scale: number; timeScale?: number; picture: (f: LiveFix) => HorizonPicture; dim?: HorizonDim;
-  winter?: boolean;
-}> = ({ fix, turnDps, scale, timeScale = 1, picture, dim = null, winter = false }) => {
+  winter?: boolean; pointerBelow?: boolean;
+}> = ({ fix, turnDps, scale, timeScale = 1, picture, dim = null, winter = false, pointerBelow = false }) => {
   const latest = React.useRef({ turnDps, picture, timeScale });
   latest.current = { turnDps, picture, timeScale };
   type Correction = { lat: number; lon: number; alt: number; trk: number };
@@ -517,7 +526,7 @@ export const LiveAttitude: React.FC<{
     <Attitude speedKt={fix.speedKt} altFt={f.altFt} vsFpm={fix.vsFpm ?? null} trackDeg={f.trackDeg}
       bankDeg={now.bank} turnDps={turnDps} pathDeg={now.path} scale={scale} live={frame != null}
       runway={now.pic.runway} fd={now.pic.fd} ground={now.pic.ground} lines={now.pic.lines} obstacles={now.pic.obstacles}
-      traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi} dim={dim} winter={winter}
+      traffic={now.pic.traffic} waypoint={now.pic.waypoint} taxi={now.pic.taxi} dim={dim} winter={winter} pointerBelow={pointerBelow}
       driftDeg={now.pic.driftDeg ?? null} windFrom={now.pic.windFrom ?? null}/>
   );
 };

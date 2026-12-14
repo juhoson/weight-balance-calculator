@@ -5,7 +5,7 @@ import 'leaflet/dist/leaflet.css';
 import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Signpost, Timer, TriangleAlert, Users, VolumeX, X } from 'lucide-react';
 import {
   acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, ApiError, BASEMAP_TILE_URL, endEmergencyTrack, fetchAirportsAlong,
-  fetchAirspacesAlong, fetchMapArea, fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, sendEmergencyBatch, startEmergencyTrack,
+  fetchMapArea, fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, sendEmergencyBatch, startEmergencyTrack,
   type Traffic, type TrackPoint,
 } from '../../api/backend';
 import { clearFlightId, type EmergencyApi, type EmergencyState, EmergencyUploader, flightIdFor } from '../../lib/emergencyUpload';
@@ -45,6 +45,7 @@ import Hud from './Hud';
 import { attitudeScale, LiveAttitude, type HorizonPicture, type LiveFix } from './Attitude';
 import { finalWind, onFinal, runwayWindCheck, windRose } from '../../lib/wind';
 import WindRose from './WindRose';
+import { fetchAirspacesRetrying } from '../../lib/useAirspaces';
 import { surfaceWords } from '../../lib/runwaySurface';
 import { useGroundNear } from '../../lib/useGroundNear';
 import { countUse } from '../../lib/usage';
@@ -85,6 +86,8 @@ export interface NavigationModeProps {
   airspaces: AirspaceView[] | null;
   /** When the airspace was downloaded, for showing its age. */
   airspacesFetchedAt?: number | null;
+  /** The route's airspaces are still being fetched (or tried again): "Loading airspace…", not "not loaded". */
+  airspacesLoading?: boolean;
   reportingPoints: RouteReportingPoint[];
   swedenControl: SwedenControlLeg[];
   /** The aircraft's best glide speed, if known. */
@@ -165,6 +168,8 @@ const shortArrivalLabel = (label: string) => label
   .replace(/^Final .*/, 'final');
 /** From this close to the threshold, the landing runway is asked about. */
 const LANDING_ASK_NM = 10;
+/** From this close in, the landing runway card is one line (the circuit and the reasons are done with by then). */
+const LANDING_COMPACT_NM = 3;
 /** Over our own base map, OpenStreetMap's tiles from this zoom in (online). */
 const CLOSE_TILES_ZOOM = 13;
 /** Traffic asked this often while flying, ms. */
@@ -247,7 +252,7 @@ const TRAIL_STEP_M = 30;
 const ft = (n: number) => Math.round(n).toLocaleString('en');
 /** The climb rate to the nearest 10 ft/min; under 50 either way is level. */
 const vsText = (fpm: number | null | undefined) => (fpm == null ? 'VS –'
-  : Math.abs(fpm) < 50 ? 'Level' : `${fpm > 0 ? '↑ ' : '↓ '}${ft(Math.abs(Math.round(fpm / 10) * 10))} ft/min`);
+  : Math.abs(fpm) < 50 ? 'Level' : `${fpm > 0 ? '↑ ' : '↓ '}${ft(Math.abs(Math.round(fpm / 10) * 10))} fpm`);
 /** "240/18": where the wind comes from (true) and its speed. */
 const windText = (w: Wind) => `${pad3(fromOf(w))}/${Math.round(speedOf(w))} kt`;
 const nmText = (n: number) => (n < 10 ? n.toFixed(1) : String(Math.round(n)));
@@ -426,7 +431,7 @@ export function emergencyTrackText(s: EmergencyState, now = Date.now()): string 
 }
 
 const NavigationMode: React.FC<NavigationModeProps> = ({
-  trip, airspaces, airspacesFetchedAt = null, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, climb = null, approachKt = null, maxCrosswindKt = null, signedIn = false, resumed, profile = null, landingRunway = null, fuel = null, registration = null, onClose,
+  trip, airspaces, airspacesFetchedAt = null, airspacesLoading = false, reportingPoints, swedenControl, bestGlideKt, cruiseKt, cruiseAltFt, climb = null, approachKt = null, maxCrosswindKt = null, signedIn = false, resumed, profile = null, landingRunway = null, fuel = null, registration = null, onClose,
 }) => {
   const { user } = useAuth();
   const termsAccepted = !!user && ((user.navTermsVersion ?? 0) >= NAV_TERMS_VERSION || acceptedHere(user.id));
@@ -497,13 +502,18 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   /** What the lists near "the route" are near: the route, or the area around the aircraft. */
   const area = React.useMemo(() => (trip ? route : areaCenter ? areaAround(areaCenter, AREA_NM) : []), [trip, route, areaCenter]);
   const [areaAirspaces, setAreaAirspaces] = React.useState<AirspaceView[] | null>(null);
+  const [areaLoading, setAreaLoading] = React.useState(false);
   React.useEffect(() => {
     if (trip || area.length === 0) return;
     let live = true;
-    fetchAirspacesAlong(area).then(list => { if (live) setAreaAirspaces(list); }, () => undefined);
+    setAreaLoading(true);
+    fetchAirspacesRetrying(area, () => live)
+      .then(list => { if (live) setAreaAirspaces(list); }, () => undefined)
+      .finally(() => { if (live) setAreaLoading(false); });
     return () => { live = false; };
   }, [trip, area]);
   const airspacesNow = trip ? airspaces : areaAirspaces;
+  const airspacesComing = trip ? airspacesLoading : areaLoading;
   // The forecast wind where the aircraft is (again after AREA_RELOAD_NM or half an hour), for the glide and headings.
   const [forecast, setForecast] = React.useState<{ f: Forecast; at: { lat: number; lon: number }; when: number } | null>(null);
   React.useEffect(() => {
@@ -1076,6 +1086,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     }));
   }, [fix, layouts, landingOnHorizon, blockLog.phase]);
   const horizonMain = mainView === 'horizon' && !!started && !taxiing;
+  /** The horizon as the main view on a phone: the status in a row along the top, the waypoint pointer at the bottom. */
+  const narrowHorizon = horizonMain && !!frameSize && frameSize.w > 0 && frameSize.w < ROSE_FULL_W;
   /** The horizon is seen: the main view, or in the window over the map. */
   const horizonOn = !!started && !taxiing && (horizonMain || showInset);
   // What the map shows, in a menu: closed on a phone unless the pilot opened it, so it doesn't cover
@@ -2002,11 +2014,11 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         <div className="order-1 grid grid-cols-[1fr_1fr_1fr_1.6fr_auto] gap-px border-b border-slate-700 bg-slate-700 lg:landscape:grid-cols-2">
           <div className={cell}><span className={small}>GS kt</span><span className={big}>{fix?.speedKt != null ? Math.round(fix.speedKt) : '-'}</span></div>
           <div className={cell}><span className={small}>TRK °T</span><span className={big}>{fix?.trackDeg != null ? pad3(fix.trackDeg) : '-'}</span></div>
-          <div className={cell}><span className={small}>GPS alt ft</span><span className={big}>{fix?.altFt != null ? ft(fix.altFt) : '-'}</span>
-            <span className={`text-xs tabular-nums ${aglClass}`} title="Height above ground, approximate: GPS altitude less the highest ground in the elevation model around here; – where it isn't known closely enough">
+          <div className={cell}><span className={`${small} whitespace-nowrap`}>GPS alt ft</span><span className={big}>{fix?.altFt != null ? ft(fix.altFt) : '-'}</span>
+            <span className={`whitespace-nowrap text-[11px] tabular-nums sm:text-xs ${aglClass}`} title="Height above ground, approximate: GPS altitude less the highest ground in the elevation model around here; – where it isn't known closely enough">
               AGL {aglFt == null ? '–' : `≈ ${ft(aglFt)}`}
             </span>
-            <span className="text-xs tabular-nums text-slate-300" data-testid="climb-rate"
+            <span className="whitespace-nowrap text-[11px] tabular-nums text-slate-300 sm:text-xs" data-testid="climb-rate"
               title="Climb (+) or descent (−), ft/min, from the GPS altitude smoothed over the last few seconds">
               {vsText(fix?.vsFpm)}
             </span>
@@ -2046,7 +2058,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           {!fix ? (
             <div className="bg-slate-800 px-3 py-1.5">{gpsError ?? (started === 'demo' ? 'Starting the demo…' : 'Waiting for GPS…')}</div>
           ) : airspacesNow == null ? (
-            <div className="bg-slate-800 px-3 py-1.5">Airspace not loaded.</div>
+            <div className="bg-slate-800 px-3 py-1.5" data-testid="airspace-not-loaded">
+              {airspacesComing ? 'Loading airspace… (the first time for a country can take a few minutes)' : 'Airspace not loaded.'}
+            </div>
           ) : (() => {
             const { main, others, minor } = airspaceSummary(inside);
             const classG = !inside.some(isControlled);
@@ -2320,7 +2334,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         )}
         {started && fix && (obstaclesFailed || obstaclesLoading) && (
           <div role="status" aria-label="Obstacles not loaded" className="order-2 bg-slate-700 px-3 py-0.5 text-[11px] font-semibold text-white">
-            {obstaclesFailed ? 'Not all obstacles here could be loaded' : 'Loading the obstacles here'}: the missing ones are not warned of.
+            {obstaclesFailed ? 'Some obstacles here not loaded' : 'Loading obstacles here'}: those aren&apos;t warned of.
           </div>
         )}
         {aipStale && (
@@ -2336,6 +2350,31 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           if (nm > LANDING_ASK_NM) return null;
           const m = trip.points?.find(p => p.role === 'ARRIVAL')?.metar;
           const wind = m?.windKt != null ? (m.windDirTrue == null ? `wind VRB/${m.windKt}` : `wind ${pad3(m.windDirTrue)}°/${m.windKt} kt`) : null;
+          const choices = (small: boolean) => landingChoices.map(o => {
+            const current = o.runway === arrival.landing.runway;
+            return (
+              <button key={o.runway} type="button" aria-pressed={current}
+                className={`rounded font-semibold ${small ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'} ${current ? 'bg-emerald-700 hover:bg-emerald-600' : 'bg-slate-700 hover:bg-slate-600'}`}
+                onClick={() => { setLandingPick(o.runway); setLandingConfirmed(true); }}>
+                {current ? (landingConfirmed ? `RWY ${o.runway} ✓` : `Keep ${o.runway}`) : `Change to ${o.runway}`}
+              </button>
+            );
+          });
+          if (nm <= LANDING_COMPACT_NM) {
+            // Close in: one line, the runway, any wind warning, and the buttons still there for a late change.
+            return (
+              <div className={`order-2 flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 text-sm ${landingConfirmed ? 'bg-slate-900' : 'bg-amber-900/70'}`}
+                role="status" aria-label="Landing runway" data-testid="landing-runway-compact">
+                <strong>RWY {arrival.landing.runway}</strong>
+                {landingWind && (
+                  <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold text-white ${landingWind.level === 'warning' ? 'bg-red-700' : 'bg-amber-600/90'}`} data-testid="landing-wind">
+                    {landingWind.text}
+                  </span>
+                )}
+                <span className="ml-auto flex gap-1">{choices(true)}</span>
+              </div>
+            );
+          }
           return (
             <div className={`order-2 px-3 py-2 text-sm ${landingConfirmed ? 'bg-slate-900' : 'bg-amber-900/70'}`} role="status" aria-label="Landing runway">
               <p>
@@ -2353,18 +2392,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                   RWY {arrival.landing.runway}: {landingWind.text}
                 </p>
               )}
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {landingChoices.map(o => {
-                  const current = o.runway === arrival.landing.runway;
-                  return (
-                    <button key={o.runway} type="button" aria-pressed={current}
-                      className={`rounded px-2.5 py-1 text-xs font-semibold ${current ? 'bg-emerald-700 hover:bg-emerald-600' : 'bg-slate-700 hover:bg-slate-600'}`}
-                      onClick={() => { setLandingPick(o.runway); setLandingConfirmed(true); }}>
-                      {current ? (landingConfirmed ? `RWY ${o.runway} ✓` : `Keep ${o.runway}`) : `Change to ${o.runway}`}
-                    </button>
-                  );
-                })}
-              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">{choices(false)}</div>
             </div>
           );
         })()}
@@ -2678,7 +2706,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         {horizonOn && fix && (() => {
           const attitude = (scale: number) => (
             <LiveAttitude fix={fix} turnDps={turnDps} scale={scale} timeScale={started === 'demo' ? demoSpeed : 1} picture={horizonAt}
-              dim={night ? 'night' : resolvedTheme === 'dark' ? 'dark' : null} winter={winter}/>
+              dim={night ? 'night' : resolvedTheme === 'dark' ? 'dark' : null} winter={winter} pointerBelow={narrowHorizon}/>
           );
           return horizonMain ? (
             <>
@@ -2750,10 +2778,12 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             items.push(item('demo', 'bg-sky-600 text-white', <Play className={icon}/>, `${demoSpeed}×`, `DEMO FLIGHT (${demoSpeed}× speed)`));
           }
           return (
-            <div className="pointer-events-none absolute left-2 top-2 z-[1000] flex flex-col items-start gap-1 text-xs">
+            // On a phone's horizon, a row along the top: a column would cover the speed tape.
+            <div className={`pointer-events-none absolute left-2 top-2 z-[1000] flex gap-1 text-xs ${narrowHorizon ? 'flex-row flex-wrap items-center' : 'flex-col items-start'}`}
+              style={narrowHorizon ? { maxWidth: (frameSize?.w ?? 0) - 150 } : undefined} data-testid="nav-status">
               <button type="button" onClick={toggleStatusOpen} aria-expanded={statusOpen}
                 title={statusOpen ? 'Shorter: icons only' : 'Show the words'}
-                className="pointer-events-auto flex flex-col items-start gap-1 text-left">
+                className={`pointer-events-auto flex gap-1 text-left ${narrowHorizon ? 'flex-row flex-wrap items-center' : 'flex-col items-start'}`}>
                 {items}
               </button>
               {started === 'demo' && (
@@ -2767,7 +2797,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                 </div>
               )}
               {fix?.accuracyM != null && fix.accuracyM > 50 && <span className="rounded bg-red-700 px-1.5 py-0.5 text-white">GPS ±{Math.round(fix.accuracyM)} m</span>}
-              {landingRose && <WindRose rose={landingRose} compact={(frameSize?.w ?? 0) < ROSE_FULL_W}/>}
+              {landingRose && <WindRose rose={landingRose} compact={narrowHorizon}/>}
             </div>
           );
         })()}
@@ -2781,6 +2811,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               {word ? <span className="flex flex-col items-center leading-tight">{label}<span className="text-[9px] font-normal opacity-80">{word}</span></span> : label}
             </button>
           );
+          const trackButton = button(trackUp ? 'TRK↑' : 'N↑', trackUp, () => { if (!trackUp) recenter(); toggleTrackUp(); },
+            trackUp ? 'Track up: the map turns with your track. Tap for north up.' : 'North up. Tap for track up: the map turns with your track.');
           return (
             <div className={`pointer-events-none absolute right-[10px] z-[1001] flex flex-col items-end gap-1 ${horizonMain ? 'top-2' : 'top-[84px]'}`}>
               <div className="pointer-events-auto flex gap-1">
@@ -2798,8 +2830,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                     ))}
                   </div>
                 )}
-                {button(trackUp ? 'TRK↑' : 'N↑', trackUp, () => { if (!trackUp) recenter(); toggleTrackUp(); },
-                  trackUp ? 'Track up: the map turns with your track. Tap for north up.' : 'North up. Tap for track up: the map turns with your track.')}
+                {/* With the horizon the main view it only turns the inset map: in the options there. */}
+                {!horizonMain && trackButton}
                 <button type="button" aria-expanded={menuOpen} aria-controls="nav-map-menu"
                   aria-label={`Map and display options${voiceOn ? '' : ' (spoken warnings off)'}`}
                   title={menuOpen ? 'Hide the options' : `Show the options${voiceOn ? '' : ' (spoken warnings are off)'}`}
@@ -2826,6 +2858,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                     horizonMain ? 'The map in a small window over the horizon (tap it to make it the main view)'
                       : 'The artificial horizon in a small window over the map (tap it to make it the main view)',
                     `Inset: ${horizonMain ? 'map' : 'horizon'}`, horizonMain ? 'Map' : 'Horizon')}
+                  {horizonMain && trackButton}
                   {!horizonMain && button('HUD', mapHud, toggleMapHud,
                     'HUD on the map: speed and altitude tapes, bank and horizon round the aircraft (worked out from the GPS: no gyro)', undefined, 'Tapes')}
                   {horizonOn && button('GND', groundCover, toggleGroundCover,
