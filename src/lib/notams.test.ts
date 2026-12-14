@@ -1,4 +1,4 @@
-import { notamAirspaces, notamsForRoute, notamTimes } from './notams';
+import { inSwedishFir, notamAirspaces, notamsForRoute, notamTimes } from './notams';
 import { crossingsAlong } from './airspace';
 import { intermediate } from './openMeteo';
 import type { Notam, NotamBulletin } from '../types/route';
@@ -56,4 +56,16 @@ test('a NOTAM under the great circle of a long leg concerns the flight', () => {
   const b: NotamBulletin = { ...bulletin, notams: [n({ section: 'EN_ROUTE', location: null, position: { lat, lon, radiusNm: null } })] };
   const ends = [{ code: 'W', lat: 59, lon: 6 }, { code: 'E', lat: 59, lon: 30 }];
   expect(notamsForRoute(b, [], ends, at('2026-11-29T10:00:00Z'), at('2026-11-29T12:00:00Z')).enRoute).toHaveLength(1);
+});
+
+test('JFK to Newark: none of the Swedish bulletin\'s NOTAMs, not even those for the whole FIR', () => {
+  const jfk = { code: 'KJFK', lat: 40.6398, lon: -73.7789 }, ewr = { code: 'KEWR', lat: 40.6925, lon: -74.1687 };
+  const fir = n({ id: 'ES FIR', section: 'EN_ROUTE', position: null, from: '2026-11-29T00:00:00Z', to: '2026-11-30T00:00:00Z' });
+  const b = { ...bulletin, notams: [...bulletin.notams, fir] };
+  const window = [at('2026-11-29T10:00:00Z'), at('2026-11-29T12:00:00Z')] as const;
+  expect(notamsForRoute(b, ['KJFK', 'KEWR'], [jfk, ewr], ...window)).toEqual({ aerodromes: [], enRoute: [], areas: [] });
+  expect(notamsForRoute(b, ['ESOW', 'ESSB'], [esow, essb], ...window).enRoute.map(x => x.id)).toContain('ES FIR');
+  expect(inSwedishFir([jfk, ewr])).toBe(false);
+  // Oslo to Helsinki crosses Sweden without landing there.
+  expect(inSwedishFir([{ lat: 60.19, lon: 11.10 }, { lat: 60.32, lon: 24.96 }])).toBe(true);
 });

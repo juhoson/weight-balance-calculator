@@ -1,7 +1,7 @@
 import React from 'react';
 import { FileWarning, TriangleAlert } from 'lucide-react';
 import Curtain from '../ui/Curtain';
-import { notamsForRoute, notamTimes } from '../../lib/notams';
+import { inSwedishFir, notamsForRoute, notamTimes } from '../../lib/notams';
 import type { Notam, NotamBulletin, RouteWeather } from '../../types/route';
 import About from '../ui/About';
 
@@ -22,6 +22,8 @@ const NotamPanel: React.FC<{ bulletin: NotamBulletin; trip: RouteWeather; from: 
   const codes = points.filter(p => p.type !== 'point').map(p => p.code);
   const r = notamsForRoute(bulletin, codes, points, from, to);
   const count = r.aerodromes.reduce((sum, a) => sum + a.notams.length, 0) + r.enRoute.length + r.areas.length;
+  // The bulletin is Sweden's: a route elsewhere has nothing in it, and isn't shown it.
+  if (count === 0 && !inSwedishFir(points)) return null;
   const issued = bulletin.issuedAt ? new Date(bulletin.issuedAt) : null;
   const summary = [
     ...r.aerodromes.map(a => `${a.code} ${a.notams.length}`),

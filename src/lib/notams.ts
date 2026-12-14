@@ -60,6 +60,26 @@ export interface RouteNotams {
  * The NOTAMs that concern a flight along `route` (its aerodromes by code) between `from` and `to`:
  * aerodrome NOTAMs of the route's aerodromes, en-route ones whose place is near the route, and areas.
  */
+/**
+ * Roughly the Swedish FIR (ESAA), which LFV's bulletin covers: a box a little over Sweden, so a route
+ * near the border counts. Only for the NOTAMs that give no position, which are about the whole FIR.
+ */
+const SWEDEN_FIR = { south: 54.8, north: 69.2, west: 10.4, east: 24.5 };
+
+/** The route (its legs sampled, not only its ends) passes through the Swedish FIR. */
+export function inSwedishFir(route: At[]): boolean {
+  const inside = (lat: number, lon: number) => lat >= SWEDEN_FIR.south && lat <= SWEDEN_FIR.north && lon >= SWEDEN_FIR.west && lon <= SWEDEN_FIR.east;
+  if (route.length === 1) return inside(route[0].lat, route[0].lon);
+  for (let i = 1; i < route.length; i++) {
+    const a = route[i - 1], b = route[i];
+    for (let k = 0; k <= 20; k++) {
+      const t = k / 20;
+      if (inside(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t)) return true;
+    }
+  }
+  return false;
+}
+
 export function notamsForRoute(b: NotamBulletin, codes: string[], route: At[], from: number, to: number): RouteNotams {
   const active = b.notams.filter(n => activeBetween(n, from, to));
   const aerodromes = Array.from(new Set(codes)).map(code => {
@@ -67,8 +87,10 @@ export function notamsForRoute(b: NotamBulletin, codes: string[], route: At[], f
     return { code, name: list[0]?.locationName ?? null, notams: list };
   }).filter(a => a.notams.length > 0);
   const areas = active.filter(n => n.area && n.area.polygon.some(([lon, lat]) => nearRoute(route, { lat, lon })));
+  // Without a position a NOTAM is about the whole FIR: only for a route through Sweden (not JFK to Newark).
+  const swedish = inSwedishFir(route);
   const enRoute = active.filter(n => n.section !== 'AERODROME' && !n.area
-    && (!n.position || nearRoute(route, n.position, n.position.radiusNm ?? 0)));
+    && (n.position ? nearRoute(route, n.position, n.position.radiusNm ?? 0) : swedish));
   return { aerodromes, enRoute, areas };
 }
 
