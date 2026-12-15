@@ -259,7 +259,7 @@ const DebriefPack: React.FC<{
         <header>
           <h1 className="text-2xl font-bold">Flight debrief: {name}</h1>
           <p className="text-sm text-neutral-600">
-            {date} · times worked out from the GPS (check them against the tech log){demo ? ' · DEMO FLIGHT (4× speed: not real times)' : ''}
+            {date} · times worked out from the GPS (check them against the tech log){demo ? ' · DEMO FLIGHT (sped up: not real times)' : ''}
           </p>
         </header>
         <section className="grid gap-5 sm:grid-cols-[1.2fr_1fr]">
@@ -272,7 +272,9 @@ const DebriefPack: React.FC<{
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm tabular-nums">
               <dt>Flown</dt><dd className="font-semibold">{nm1(facts.flownNm)} NM{facts.plannedNm != null ? ` (planned ${nm1(facts.plannedNm)} NM)` : ''}</dd>
               <dt>Highest</dt><dd className="font-semibold">{facts.maxAltFt != null ? `${ft(facts.maxAltFt)} ft GPS` : '–'}</dd>
-              <dt>Ground speed</dt><dd className="font-semibold">{facts.airborneAvgKt != null ? `${facts.airborneAvgKt} kt average airborne` : '–'}{facts.maxKt != null ? `, ${facts.maxKt} kt highest` : ''}</dd>
+              <dt>Ground speed</dt><dd className="font-semibold" data-testid="debrief-ground-speed">{demo
+                ? 'not measured in a demo (its clock runs fast)'
+                : <>{facts.airborneAvgKt != null ? `${facts.airborneAvgKt} kt average airborne` : '–'}{facts.maxKt != null ? `, ${facts.maxKt} kt highest` : ''}</>}</dd>
             </dl>
           </div>
         </section>
