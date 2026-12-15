@@ -1,0 +1,11 @@
+# Not needed to build or serve the website (Dockerfile): kept out of `railway up` uploads.
+branding/
+ios/
+android/
+resources/
+reference-docs/
+docs/
+backups/
+build/
+node_modules/
+coverage/
