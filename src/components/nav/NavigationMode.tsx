@@ -61,7 +61,7 @@ import { type FiledPlan, loadFiledPlan, storeFiledPlan } from '../../lib/icaoFli
 import { type Clip, clockClip, digitClips, hush, inMinutesClip, say, toSay, unlockVoice } from '../../lib/voice';
 import { callDue, daylightWarning, isAfterSunset, floorAhead, type FuelPlan, FUEL_WARN_MIN, fuelState, PUMP_OFF_AFTER_MS, QNH_NM, tankSwitchDue } from '../../lib/flightWarnings';
 import { airportMapNow, type ApproachWatch, newApproachWatch, overRunway, runwayZoom, watchApproach } from '../../lib/airportPhase';
-import { type ArrivalPoint, circuitNext, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
+import { type ArrivalPoint, circuitAltitude, circuitNext, circuitPattern, isControlledField, runwayAlong, STANDARD_CIRCUIT_AGL_FT } from '../../lib/arrival';
 import RouteProfileChart from '../route/RouteProfileChart';
 import { useObstacles } from '../../lib/worldObstacles';
 import { heightText, heightUnknown, obstacleKey, OBSTACLE_AHEAD_NM, OBSTACLE_MARGIN_FT, obstacleAhead, obstacleKind, obstaclePopup, obstaclesAlong, obstacleSvg, obstacleText } from '../../lib/obstacles';
@@ -166,7 +166,7 @@ const TAXI_ZOOM_NM = 2;
 const TAXI_ZOOM = 16;
 /** "Join left downwind 19" → "join DW": short enough for the Next box ("ESSB join DW"). */
 const shortArrivalLabel = (label: string) => label
-  .replace(/^Join (left|right) downwind .*/, 'join DW').replace(/^Downwind .*/, 'DW').replace(/^Base .*/, 'base')
+  .replace(/^Join (left|right) downwind .*/, 'join DW').replace(/^Join (left|right) base .*/, 'join base').replace(/^Downwind .*/, 'DW').replace(/^Base .*/, 'base')
   .replace(/^Final .*/, 'final');
 /** From this close to the threshold, the landing runway is asked about. */
 const LANDING_ASK_NM = 10;
@@ -327,6 +327,8 @@ interface GoAroundCircuit {
   controlled: boolean;
   /** Standard height above the field (none is published in openAIP), as an altitude. */
   circuitFt: number;
+  /** The field's own circuit altitude, not the standard height over it. */
+  circuitKnown: boolean;
   points: ArrivalPoint[];
   /** The point flown to now (see circuitNext): the crosswind turn first. */
   next: number;
@@ -1523,7 +1525,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
         const side = published ?? 'LEFT';
         setGoAround({
           code: field.code, runway: end.runway, side, published: published != null, controlled,
-          circuitFt: (field.elevationFt ?? 0) + STANDARD_CIRCUIT_AGL_FT,
+          circuitFt: circuitAltitude(field).ft, circuitKnown: circuitAltitude(field).known,
           points: circuitPattern(field, end, side, layoutsRef.current[field.code] ?? null),
           next: 1,
         });
@@ -2433,8 +2435,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
             <span>
               {goAround.controlled ? 'Fly as ATC instructs. ' : ''}
               {goAround.side === 'LEFT' ? 'Left' : 'Right'}-hand circuit{goAround.published ? '' : ' (standard; none published)'}
-              {' · '}circuit altitude ≈ {goAround.circuitFt.toLocaleString('en')} ft
-              <span className="text-amber-100"> ({STANDARD_CIRCUIT_AGL_FT.toLocaleString('en')} ft above the field; none published, check the AIP)</span>
+              {' · '}circuit altitude {goAround.circuitKnown ? '' : '≈ '}{goAround.circuitFt.toLocaleString('en')} ft
+              {!goAround.circuitKnown && <span className="text-amber-100"> ({STANDARD_CIRCUIT_AGL_FT.toLocaleString('en')} ft above the field; none published, check the AIP)</span>}
             </span>
             <button type="button" className="ml-auto rounded bg-amber-900/60 px-2 py-0.5 text-xs font-semibold" onClick={() => setGoAround(null)}>Hide</button>
           </div>

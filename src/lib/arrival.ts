@@ -49,6 +49,26 @@ export interface ArrivalPlan {
 /** The circuit's width (downwind abeam the runway) and its final, NM: a light aircraft's. */
 const CIRCUIT_WIDTH_NM = 0.8;
 const FINAL_NM = 1;
+
+/**
+ * Fields' own circuits where the app knows them (openAIP has only the side): the circuit altitude
+ * (ft AMSL), and where it differs from a light aircraft's, its width and final. joinNearest: joined
+ * at the start of the downwind or on base, whichever the way in reaches first, not by the 45° join
+ * from outside the circuit (Johannisberg's would be over Enhagen or Barkarö).
+ */
+interface LocalCircuit { altitudeFt: number; widthNm?: number; finalNm?: number; joinNearest?: boolean }
+const LOCAL_CIRCUITS: Record<string, LocalCircuit> = {
+  // A pilot's word (16 Dec 2026): 700 ft, flown north of Enhagen; in from the west south of Örtagården.
+  ESSX: { altitudeFt: 700, widthNm: 0.4, finalNm: 0.5, joinNearest: true },
+  ESOW: { altitudeFt: 1000 },
+};
+const localCircuit = (code: string | null | undefined): LocalCircuit | null => LOCAL_CIRCUITS[(code ?? '').toUpperCase()] ?? null;
+
+/** The circuit altitude, ft AMSL: the field's own where known (known), else the standard height over it. */
+export function circuitAltitude(field: { code?: string | null; elevationFt?: number | null }): { ft: number; known: boolean } {
+  const own = localCircuit(field.code);
+  return own ? { ft: own.altitudeFt, known: true } : { ft: (field.elevationFt ?? 0) + STANDARD_CIRCUIT_AGL_FT, known: false };
+}
 /** In a control zone: planned as a final this long. */
 const CONTROLLED_FINAL_NM = 3;
 const FT_PER_NM = 6076.12;
@@ -125,6 +145,8 @@ export function isControlledField(arr: AirportInfo, airspaces: AirspaceView[] | 
 /** The way in to the threshold of `landing`. */
 export function arrivalPlan(arr: AirportInfo, landing: LandingRunway, opts: {
   side?: CircuitSide | null; controlled?: boolean; layout?: AirportLayout | null;
+  /** The last point before the field, for a field joined where the way in reaches the circuit first. */
+  inbound?: At | null;
 } = {}): ArrivalPlan {
   const side = opts.side ?? 'LEFT';
   const sidePublished = opts.side != null;
@@ -138,11 +160,23 @@ export function arrivalPlan(arr: AirportInfo, landing: LandingRunway, opts: {
     };
   }
   const lengthNm = (landing.lengthFt ?? 2600) / FT_PER_NM;
-  const midDownwind = ahead(ahead(thr, h, lengthNm / 2), out, CIRCUIT_WIDTH_NM);
+  const own = localCircuit(arr.code);
+  const width = own?.widthNm ?? CIRCUIT_WIDTH_NM;
+  const midDownwind = ahead(ahead(thr, h, lengthNm / 2), out, width);
+  const finalStart = ahead(thr, back, own?.finalNm ?? FINAL_NM);
+  const base = ahead(finalStart, out, width);
+  const sideWord = side === 'LEFT' ? 'left' : 'right';
+  if (own?.joinNearest && opts.inbound) {
+    // Onto the downwind where it starts (abeam the far end of the runway and on) or onto base.
+    const downwindStart = ahead(ahead(ahead(thr, h, lengthNm), h, UPWIND_NM), out, width);
+    const nm = (p: At) => distanceNm(p.lat, p.lon, opts.inbound!.lat, opts.inbound!.lon);
+    const points: ArrivalPoint[] = nm(base) < nm(downwindStart)
+      ? [{ ...base, label: `Join ${sideWord} base ${rwy}` }]
+      : [{ ...downwindStart, label: `Join ${sideWord} downwind ${rwy}` }, { ...midDownwind, label: `Downwind ${rwy}` }, { ...base, label: `Base ${rwy}` }];
+    return { landing, side, sidePublished, kind: 'circuit', points: [...points, { ...finalStart, label: `Final ${rwy}` }, { ...thr, label: `RWY ${rwy}` }] };
+  }
   // 45° onto the downwind from outside the circuit, a mile before its middle.
   const join = ahead(ahead(midDownwind, h, 1), out, 1);
-  const finalStart = ahead(thr, back, FINAL_NM);
-  const base = ahead(finalStart, out, CIRCUIT_WIDTH_NM);
   return {
     landing, side, sidePublished, kind: 'circuit',
     points: [
@@ -172,10 +206,12 @@ export function circuitPattern(arr: AirportInfo, end: RunwayEnd, side: CircuitSi
   const thr = thresholdOf(arr, end, layout);
   const h = end.headingDeg, back = h + 180, out = h + (side === 'LEFT' ? -90 : 90);
   const lengthNm = (end.lengthFt ?? 2600) / FT_PER_NM;
+  const own = localCircuit(arr.code);
+  const width = own?.widthNm ?? CIRCUIT_WIDTH_NM;
   const upwindEnd = ahead(ahead(thr, h, lengthNm), h, UPWIND_NM);
-  const downwindStart = ahead(upwindEnd, out, CIRCUIT_WIDTH_NM);
-  const finalStart = ahead(thr, back, FINAL_NM);
-  const base = ahead(finalStart, out, CIRCUIT_WIDTH_NM);
+  const downwindStart = ahead(upwindEnd, out, width);
+  const finalStart = ahead(thr, back, own?.finalNm ?? FINAL_NM);
+  const base = ahead(finalStart, out, width);
   const rwy = end.runway;
   return [
     { ...thr, label: `RWY ${rwy}` },

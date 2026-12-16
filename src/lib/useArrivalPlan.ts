@@ -43,7 +43,7 @@ export function useArrivalPlan(trip: RouteWeather | null, airspaces: AirspaceVie
     return {
       plan: arrivalPlan(arr, landing, {
         side: publishedCircuitSide(aerodrome?.code === arr.code ? aerodrome.circuits : null, landing.runway),
-        controlled, layout: layout?.code === arr.code ? layout.layout : null,
+        controlled, layout: layout?.code === arr.code ? layout.layout : null, inbound: before[before.length - 1],
       }),
       options: landingOptions(arr),
     };

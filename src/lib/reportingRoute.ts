@@ -24,9 +24,14 @@ export function suggestReportingPoints(departure: Place, arrival: Place, points:
       .map(p => ({ p, d: nm(from, p) + nm(p, to) }))
       .sort((a, b) => a.d - b.d)[0]?.p;
   };
-  const out = best(departure, departure, arrival);
-  const into = best(arrival, out ?? departure, arrival);
-  return [out, into].filter((p, i, all): p is RouteReportingPoint => !!p && all.findIndex(q => q?.code === p.code) === i);
+  // A field's own way in and out (Johannisberg: south of Örtagården, then Dingtuna): all of it, in order.
+  const own = (airport: Place) => points.filter(p => p.airport === airport.code && p.mandatory)
+    .sort((a, b) => nm(a, airport) - nm(b, airport));
+  const outOwn = own(departure), inOwn = own(arrival).reverse();
+  const out = outOwn.length ? outOwn : [best(departure, departure, arrival)];
+  const last = out[out.length - 1] ?? departure;
+  const into = inOwn.length ? inOwn : [best(arrival, last, arrival)];
+  return [...out, ...into].filter((p, i, all): p is RouteReportingPoint => !!p && all.findIndex(q => q?.code === p.code) === i);
 }
 
 /** How much longer the route is through these points than direct, in NM. */

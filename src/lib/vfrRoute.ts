@@ -1,6 +1,7 @@
 import { adviceFor, type AirspaceCheck, altitudeAlong, checkCrossings, crossingsAlong, stillAirProfile } from './airspace';
 import { heightUnknown, type Obstacle as TallObstacle, obstacleKey, OBSTACLE_MARGIN_FT, obstaclesAlong } from './obstacles';
 import { distanceNm, type RoutePosition } from './openMeteo';
+import { circuitAltitude } from './arrival';
 import { extraNm, suggestReportingPoints } from './reportingRoute';
 import { parsePosition, positionCode } from './routePoint';
 import type { RouteReportingPoint } from './useRouteWeather';
@@ -224,7 +225,7 @@ export async function planVfrRoute(departure: Place, arrival: Place, opts: {
   const fieldFt = { departure: departure.elevationFt ?? 0, arrival: arrival.elevationFt ?? 0 };
 
   const profileOf = (route: Place[]) => stillAirProfile(direct + extraNm(departure, arrival, route.slice(1, -1)), {
-    ...CLIMB, cruiseFt: opts.cruiseFt, departureFt: fieldFt.departure, arrivalFt: fieldFt.arrival + 1000,
+    ...CLIMB, cruiseFt: opts.cruiseFt, departureFt: fieldFt.departure, arrivalFt: Math.max(fieldFt.arrival, circuitAltitude(arrival).ft),
   });
   const check = (route: Place[], airspaces: AirspaceView[]) => {
     const p = profileOf(route);

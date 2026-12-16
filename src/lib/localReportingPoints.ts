@@ -2,11 +2,15 @@ import type { AerodromeInfo } from '../types/route';
 
 /**
  * A field's own way in and out that openAIP doesn't have, flown through on every flight to or from it
- * (mandatory). Johannisberg (ESSX): in and out of the ATZ via Dingtuna, west of the field, keeping clear of
- * Örtagården, Barkarö and Enhagen (its noise-sensitive areas, in swedenNoiseAreas.json).
+ * (mandatory), in order from the field out. Johannisberg (ESSX): in and out of the ATZ south of Örtagården
+ * and via Dingtuna, west of the field, keeping clear of Örtagården, Barkarö and Enhagen (its noise-sensitive areas, in swedenNoiseAreas.json).
  */
 const LOCAL: Record<string, AerodromeInfo['reportingPoints']> = {
-  ESSX: [{ name: 'DINGTUNA', lat: 59.5724, lon: 16.3887, compulsory: true, mandatory: true }],
+  ESSX: [
+    // South of Örtagården, between it and Barkarö (the way out of runway 23 and in to either runway).
+    { name: 'ÖRTAGÅRDEN S', lat: 59.5528, lon: 16.4791, compulsory: true, mandatory: true },
+    { name: 'DINGTUNA', lat: 59.5724, lon: 16.3887, compulsory: true, mandatory: true },
+  ],
 };
 
 /** The aerodrome's reporting points with its local ones added (once). */

@@ -46,7 +46,8 @@ import About from './ui/About';
 import { swedenControlAlong } from '../lib/swedenControl';
 import {useAltitudeForecasts, useClimbRates, useCruiseAltitude, useEnrouteForecast, useForecastsAt, useSuggestMax, validAltitude, validRate} from '../lib/useEnrouteForecast';
 import {type OkPlan, suggestAltitudes} from '../lib/suggestAltitude';
-import {type AltitudeHold, CIRCUIT_HEIGHT_FT, cruiseTas, legsOf, levelAt, type PathPoint, planRoute, roundUpTo5, steppedPath, tidyHolds, trueAirspeed, type VerticalProfile} from '../lib/enroute';
+import {circuitAltitude} from '../lib/arrival';
+import {type AltitudeHold, cruiseTas, legsOf, levelAt, type PathPoint, planRoute, roundUpTo5, steppedPath, tidyHolds, trueAirspeed, type VerticalProfile} from '../lib/enroute';
 import GroupFlightBanner from './route/GroupFlightBanner';
 import SharedRouteBanner from './route/SharedRouteBanner';
 import {useRouteWeather} from '../lib/useRouteWeather';
@@ -888,7 +889,7 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
   const verticalFor = React.useCallback((cruiseFt: number): VerticalProfile | undefined => {
     if (!trip || !(vyKt > 0) || !validRate(climbRates.climbFpm) || !validRate(climbRates.descentFpm)) return undefined;
     const departureFt = trip.departure.elevationFt ?? 0;
-    const arrivalFt = (trip.arrival.elevationFt ?? 0) + CIRCUIT_HEIGHT_FT;
+    const arrivalFt = circuitAltitude(trip.arrival).ft;
     return {
       cruiseFt, departureFt, arrivalFt,
       climbTasKt: trueAirspeed(vyKt, (departureFt + cruiseFt) / 2),
