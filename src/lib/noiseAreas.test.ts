@@ -50,6 +50,7 @@ test('none on a route far from them', () => {
 test("Johannisberg's own: Örtagården, Barkarö and Enhagen, the field and the way out to Dingtuna clear of them", () => {
   const areas = noiseAirspaces([ESSX, ESSB]).filter(a => a.name.endsWith('ESSX)'));
   expect(areas.map(a => a.name)).toEqual(['Örtagården (noise, ESSX)', 'Barkarö (noise, ESSX)', 'Enhagen (noise, ESSX)']);
+  expect(areas.every(a => a.upper.ft === 1500 && a.upper.label === '1,500 ft MSL')).toBe(true);
   const [ortagarden, barkaro, enhagen] = areas;
   expect(inside(ortagarden.polygon, 59.5625, 16.466)).toBe(true);
   expect(inside(barkaro.polygon, 59.5545, 16.505)).toBe(true);
