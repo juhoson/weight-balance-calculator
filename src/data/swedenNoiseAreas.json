@@ -13,8 +13,8 @@
    "lon": 16.50333,
    "exemptOwn": false,
    "remark": "Johannisberg's local rule: in and out via Dingtuna",
-   "source": "Johannisberg (ESSX) local procedure, as given by a pilot flying from there (16 Dec 2026): avoid Örtagården, and Barkarö and Enhagen south of the field; in and out of the ATZ via Dingtuna. Outlines: the villages' residential areas in OpenStreetMap (© OpenStreetMap contributors), 150 m out; up to 1,500 ft AMSL, the top of Johannisberg's ATZ as the pilot gave it",
-   "rule": "Avoid Örtagården, Barkarö and Enhagen below 1500 ft AMSL, arriving and departing too; leave and join the ATZ via Dingtuna."
+   "source": "Johannisberg (ESSX) local procedure, as given by a pilot flying from there (16 Dec 2026): avoid Örtagården, and Barkarö and Enhagen south of the field; in and out of the ATZ via Dingtuna. Outlines: the villages' residential areas in OpenStreetMap (© OpenStreetMap contributors), 150 m out; up to 1,000 ft AMSL, the top of Johannisberg's ATZ",
+   "rule": "Avoid Örtagården, Barkarö and Enhagen below 1000 ft AMSL, arriving and departing too; leave and join the ATZ via Dingtuna."
   }
  },
  "areas": [
@@ -706,7 +706,7 @@
    "id": "ESSX-ORTAGARDEN",
    "name": "Örtagården",
    "airport": "ESSX",
-   "upperFt": 1500,
+   "upperFt": 1000,
    "polygon": [
     [
      16.45513,
@@ -758,7 +758,7 @@
    "id": "ESSX-BARKARO",
    "name": "Barkarö",
    "airport": "ESSX",
-   "upperFt": 1500,
+   "upperFt": 1000,
    "polygon": [
     [
      16.49162,
@@ -806,7 +806,7 @@
    "id": "ESSX-ENHAGEN",
    "name": "Enhagen",
    "airport": "ESSX",
-   "upperFt": 1500,
+   "upperFt": 1000,
    "polygon": [
     [
      16.51894,
