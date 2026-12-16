@@ -1,4 +1,5 @@
 import React from 'react';
+import { noiseLayer } from './noiseLayer';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { AIRSPACE_TILE_URL, fetchMapArea, fetchMapStatus, fetchPointInfo, type MapStatus, nearestAirports } from '../../api/backend';
@@ -210,6 +211,8 @@ const RouteMap: React.FC<RouteMapProps> = ({
         className: 'airspace-tiles',
       }).addTo(map);
     }
+    // The AIP's noise-sensitive areas: not in openAIP's tiles, drawn from the app's own data.
+    overlays['Noise areas'] = noiseLayer().addTo(map);
     overlays['IFR fixes'] = fixes;
     if (fixesWanted()) fixes.addTo(map);
     // The AIP's en-route radio navaids in view; tap one for what to tune.

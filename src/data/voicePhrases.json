@@ -18,6 +18,7 @@
   "restricted-ahead": "Restricted area ahead.",
   "danger-ahead": "Danger area ahead.",
   "prohibited-ahead": "Prohibited area ahead. Turn away.",
+  "noise-ahead": "Noise-sensitive area ahead. Climb, or go around it.",
   "get-permission": "Get permission before entering.",
   "in-1-min": "In one minute.",
   "in-2-min": "In two minutes.",

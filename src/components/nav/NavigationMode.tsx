@@ -1,4 +1,5 @@
 import React from 'react';
+import { noiseLayer } from '../route/noiseLayer';
 import { useTheme } from '../../context/theme-provider';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -961,6 +962,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
     own.current = { marker, glide, direct, trail, trend, ticks };
     if (pts.length > 1) map.fitBounds(L.latLngBounds(pts), { padding: [40, 40], maxZoom: 10 });
     else map.setView(startAt, fix ? 10 : 6);
+    // The AIP's noise-sensitive areas, from the app's own data (offline too; not in openAIP's tiles): once the map has its view.
+    noiseLayer().addTo(map);
     drawAirportLayouts(layoutLayer.current, Object.values(layoutsRef.current), map.getZoom());
     map.on('dragstart', () => setFollow(false));
     // A zoom the pilot made (not ours) stops the automatic one until Centre.
@@ -1876,7 +1879,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   if (ditching && showDitching) spoken.push({ key: 'water', message: [onIce ? 'over-ice' : 'ditching'] });
   if (ahead && showObstacleWarning && !heightUnknown(ahead)) spoken.push({ key: `obstacle:${obstacleKey(ahead)}`, message: ['obstacle-ahead'] });
   if (restricted && restricted.airspace.id !== permittedId) {
-    const kind: Clip = restricted.prohibited ? 'prohibited-ahead' : restricted.airspace.type === 'D' ? 'danger-ahead' : 'restricted-ahead';
+    const kind: Clip = restricted.prohibited ? 'prohibited-ahead' : restricted.airspace.type === 'D' ? 'danger-ahead'
+      : restricted.airspace.type === 'NOISE' ? 'noise-ahead' : 'restricted-ahead';
     spoken.push({ key: `restricted:${restricted.airspace.id}`,
       message: restricted.prohibited ? [kind] : [kind, inMinutesClip(restricted.minutes), 'get-permission'] });
   }
@@ -2179,13 +2183,15 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
               <span className="w-full text-sm">
                 {restricted.prohibited
                   ? 'No flight inside: turn away now.'
-                  : <>Get permission before entering{f ? <>: call <strong className="tabular-nums">{frequencyText(f)}</strong></> : ''}.
-                    {a.activation === 'NOTAM' ? ' Active by NOTAM: check whether it is active now.' : a.activation ? ` Active on ${a.activation}.` : ''}
-                    {' '}{a.lower.label}–{a.upper.label}.</>}
+                  : a.type === 'NOISE'
+                    ? <>Noise-sensitive: keep out below {a.upper.label}. Climb above it, or go around.</>
+                    : <>Get permission before entering{f ? <>: call <strong className="tabular-nums">{frequencyText(f)}</strong></> : ''}.
+                      {a.activation === 'NOTAM' ? ' Active by NOTAM: check whether it is active now.' : a.activation ? ` Active on ${a.activation}.` : ''}
+                      {' '}{a.lower.label}–{a.upper.label}.</>}
               </span>
               {!restricted.prohibited && (
                 <button type="button" className="rounded bg-white px-2 py-0.5 text-xs font-semibold text-red-800" onClick={() => setPermittedId(a.id)}>
-                  Permission obtained
+                  {a.type === 'NOISE' ? 'Understood' : 'Permission obtained'}
                 </button>
               )}
             </div>

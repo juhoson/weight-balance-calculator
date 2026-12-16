@@ -188,6 +188,8 @@ export interface AirspaceView {
   polygon: Array<[number, number]>;
   /** Its own, else taken from an airport inside it (see Frequency.source). */
   frequencies: Frequency[];
+  /** A noise-sensitive area (NOISE) on a flight to or from its own aerodrome: information, not a warning. */
+  advisory?: boolean;
 }
 
 export interface Frequency {

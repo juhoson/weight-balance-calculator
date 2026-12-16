@@ -1,4 +1,5 @@
 import { authFetch, session, type SessionUser, type UserSettings } from './session';
+import { noiseAirspaces } from '../lib/noiseAreas';
 import type {
   AirframeImportRequest,
   AirframeView,
@@ -140,7 +141,8 @@ export async function fetchAirspacesAlong(points: Array<{ lat: number; lon: numb
   let date: number | null = null;
   const list = await request<AirspaceView[]>(`/api/map/airspaces?${new URLSearchParams({ route, v: AIRSPACE_API_VERSION })}`,
     undefined, h => { const d = Date.parse(h?.get('Date') ?? ''); date = Number.isFinite(d) ? d : null; });
-  const out = Array.isArray(list) ? list.map(normalizeAirspace) : [];
+  // The AIP's noise-sensitive areas aren't in openAIP: added here, so every map and check has them.
+  const out = [...(Array.isArray(list) ? list.map(normalizeAirspace) : []), ...noiseAirspaces(points)];
   fetchedAt.set(out, date ?? Date.now());
   return out;
 }

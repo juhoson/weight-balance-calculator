@@ -187,6 +187,9 @@ export function adviceFor(a: AirspaceView): { label: string; severity: 'prohibit
   case 'CTR': case 'MCTR': return { label: `Control zone${cls}`, severity: 'clearance', hint: controlled ? 'Clearance needed.' : 'Check the class and its rules.' };
   case 'TMA': return { label: `Terminal area${cls}`, severity: controlled ? 'clearance' : 'info', hint: controlled ? 'Clearance needed.' : 'Check the class and its rules.' };
   case 'CTA': return { label: `Control area${cls}`, severity: controlled ? 'clearance' : 'info', hint: controlled ? 'Clearance needed.' : 'Check the class and its rules.' };
+  case 'NOISE': return a.advisory
+    ? { label: 'Noise-sensitive area', severity: 'info', hint: `Avoid below ${a.upper.label} where you can: approach and departure are exempt.` }
+    : { label: 'Noise-sensitive area', severity: 'restricted', hint: `Avoid below ${a.upper.label} (AIP noise abatement).` };
   case 'GLIDING': return { label: 'Gliding sector', severity: 'info', hint: 'Check whether it is active.' };
   case 'SPORT': return { label: 'Sport or recreation area', severity: 'info', hint: 'Check its activity.' };
   case 'TMZ': return { label: 'Transponder zone', severity: 'contact', hint: 'Transponder required.' };
