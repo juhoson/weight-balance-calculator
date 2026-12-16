@@ -1,10 +1,20 @@
 {
- "source": "AIP Sweden AD 2 ESOW 2.21 (noise abatement procedures) and the visual approach chart AD 2 ESOW 9-1 (AIRAC AIP AMDT 3/2025, 12 JUN 2025): the hatched noise-sensitive areas, read from the chart's drawing and placed by its four entry/exit points (within 25 m)",
- "rule": "Flights should be avoided over central part of Västerås City, Irsta and Björnön below 2000 ft AMSL, except in direct connection with approach or departure.",
  "airports": {
   "ESOW": {
    "lat": 59.58944,
-   "lon": 16.63361
+   "lon": 16.63361,
+   "exemptOwn": true,
+   "remark": "AIP noise abatement",
+   "source": "AIP Sweden AD 2 ESOW 2.21 (noise abatement procedures) and the visual approach chart AD 2 ESOW 9-1 (AIRAC AIP AMDT 3/2025, 12 JUN 2025): the hatched noise-sensitive areas, read from the chart's drawing and placed by its four entry/exit points (within 25 m)",
+   "rule": "Flights should be avoided over central part of Västerås City, Irsta and Björnön below 2000 ft AMSL, except in direct connection with approach or departure."
+  },
+  "ESSX": {
+   "lat": 59.57786,
+   "lon": 16.50333,
+   "exemptOwn": false,
+   "remark": "Johannisberg's local rule: in and out via Dingtuna",
+   "source": "Johannisberg (ESSX) local procedure, as given by a pilot flying from there (16 Dec 2026): avoid Örtagården, and Barkarö and Enhagen south of the field; in and out of the ATZ via Dingtuna. Outlines: the villages' residential areas in OpenStreetMap (© OpenStreetMap contributors), 150 m out; the height is the one Västerås's AIP areas have",
+   "rule": "Avoid Örtagården, Barkarö and Enhagen below 2000 ft AMSL, arriving and departing too; leave and join the ATZ via Dingtuna."
   }
  },
  "areas": [
@@ -689,6 +699,162 @@
     [
      16.61493,
      59.56985
+    ]
+   ]
+  },
+  {
+   "id": "ESSX-ORTAGARDEN",
+   "name": "Örtagården",
+   "airport": "ESSX",
+   "upperFt": 2000,
+   "polygon": [
+    [
+     16.45513,
+     59.56181
+    ],
+    [
+     16.4571,
+     59.56026
+    ],
+    [
+     16.46278,
+     59.55911
+    ],
+    [
+     16.4704,
+     59.5588
+    ],
+    [
+     16.47565,
+     59.56021
+    ],
+    [
+     16.48336,
+     59.56408
+    ],
+    [
+     16.48223,
+     59.5669
+    ],
+    [
+     16.46534,
+     59.56779
+    ],
+    [
+     16.4587,
+     59.5655
+    ],
+    [
+     16.45584,
+     59.56315
+    ],
+    [
+     16.45513,
+     59.56181
+    ]
+   ]
+  },
+  {
+   "id": "ESSX-BARKARO",
+   "name": "Barkarö",
+   "airport": "ESSX",
+   "upperFt": 2000,
+   "polygon": [
+    [
+     16.49162,
+     59.55916
+    ],
+    [
+     16.4989,
+     59.55
+    ],
+    [
+     16.50131,
+     59.54827
+    ],
+    [
+     16.50995,
+     59.55012
+    ],
+    [
+     16.51477,
+     59.55359
+    ],
+    [
+     16.51431,
+     59.55624
+    ],
+    [
+     16.50208,
+     59.56229
+    ],
+    [
+     16.5002,
+     59.56278
+    ],
+    [
+     16.49307,
+     59.56094
+    ],
+    [
+     16.49162,
+     59.55916
+    ]
+   ]
+  },
+  {
+   "id": "ESSX-ENHAGEN",
+   "name": "Enhagen",
+   "airport": "ESSX",
+   "upperFt": 2000,
+   "polygon": [
+    [
+     16.51894,
+     59.57095
+    ],
+    [
+     16.52054,
+     59.56814
+    ],
+    [
+     16.52564,
+     59.5596
+    ],
+    [
+     16.52676,
+     59.55867
+    ],
+    [
+     16.53264,
+     59.55762
+    ],
+    [
+     16.53545,
+     59.55839
+    ],
+    [
+     16.54129,
+     59.56492
+    ],
+    [
+     16.54218,
+     59.56704
+    ],
+    [
+     16.53158,
+     59.57193
+    ],
+    [
+     16.52787,
+     59.57288
+    ],
+    [
+     16.52042,
+     59.5722
+    ],
+    [
+     16.51894,
+     59.57095
     ]
    ]
   }

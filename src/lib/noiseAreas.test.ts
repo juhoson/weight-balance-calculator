@@ -18,7 +18,7 @@ const inside = (poly: Array<[number, number]>, lat: number, lon: number) => {
 };
 
 test('Västerås\'s three noise-sensitive areas, from the ground to 2,000 ft MSL, where the chart has them', () => {
-  const areas = noiseAirspaces([ESSX, ESSB]);
+  const areas = noiseAirspaces([ESSX, ESSB]).filter(a => a.name.endsWith('ESOW)'));
   expect(areas.map(a => a.name)).toEqual(['Central Västerås (noise, ESOW)', 'Irsta (noise, ESOW)', 'Björnön (noise, ESOW)']);
   expect(areas.every(a => a.type === 'NOISE' && a.lower.label === 'GND' && a.upper.ft === 2000 && a.upper.label === '2,000 ft MSL')).toBe(true);
   const [city, irsta, bjornon] = areas;
@@ -30,12 +30,12 @@ test('Västerås\'s three noise-sensitive areas, from the ground to 2,000 ft MSL
 });
 
 test('restricted on other flights; information on a flight to or from Västerås, which the rule exempts', () => {
-  for (const a of noiseAirspaces([ESSX, ESSB])) {
+  for (const a of noiseAirspaces([ESSX, ESSB]).filter(a => a.name.endsWith('ESOW)'))) {
     expect(a.advisory).toBe(false);
     expect(adviceFor(a)).toMatchObject({ label: 'Noise-sensitive area', severity: 'restricted' });
   }
   for (const route of [[ESOW, ESSB], [ESSA, ESOW]]) {
-    for (const a of noiseAirspaces(route)) {
+    for (const a of noiseAirspaces(route).filter(a => a.name.endsWith('ESOW)'))) {
       expect(a.advisory).toBe(true);
       expect(adviceFor(a).severity).toBe('info');
     }
@@ -45,4 +45,29 @@ test('restricted on other flights; information on a flight to or from Västerås
 test('none on a route far from them', () => {
   expect(noiseAirspaces([ESSA, ESGG])).toEqual([]);
   expect(noiseAirspaces([])).toEqual([]);
+});
+
+test("Johannisberg's own: Örtagården, Barkarö and Enhagen, the field and the way out to Dingtuna clear of them", () => {
+  const areas = noiseAirspaces([ESSX, ESSB]).filter(a => a.name.endsWith('ESSX)'));
+  expect(areas.map(a => a.name)).toEqual(['Örtagården (noise, ESSX)', 'Barkarö (noise, ESSX)', 'Enhagen (noise, ESSX)']);
+  const [ortagarden, barkaro, enhagen] = areas;
+  expect(inside(ortagarden.polygon, 59.5625, 16.466)).toBe(true);
+  expect(inside(barkaro.polygon, 59.5545, 16.505)).toBe(true);
+  expect(inside(enhagen.polygon, 59.5656, 16.532)).toBe(true);
+  for (const a of areas) {
+    expect(inside(a.polygon, ESSX.lat, ESSX.lon)).toBe(false);
+    for (let k = 0; k <= 20; k++) {
+      // The straight line to Dingtuna.
+      expect(inside(a.polygon, ESSX.lat + (59.5724 - ESSX.lat) * k / 20, ESSX.lon + (16.3887 - ESSX.lon) * k / 20)).toBe(false);
+    }
+  }
+});
+
+test("Johannisberg's are to be avoided arriving and departing there too, its local rule", () => {
+  for (const route of [[ESSX, ESSB], [ESSA, ESSX], [ESOW, ESSB]]) {
+    for (const a of noiseAirspaces(route).filter(a => a.name.endsWith('ESSX)'))) {
+      expect(a.advisory).toBe(false);
+      expect(adviceFor(a)).toMatchObject({ severity: 'restricted', hint: expect.stringContaining('Dingtuna') });
+    }
+  }
 });

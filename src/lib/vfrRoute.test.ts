@@ -74,6 +74,13 @@ test('by the reporting points; without airspace data it says nothing was checked
   expect(p.airspaceChecked).toBe(false);
 });
 
+test('reporting points too far round are left out, except a field\'s own way in and out (Johannisberg\'s Dingtuna)', async () => {
+  const far = { airport: 'AAAA', name: 'BEHIND', lat: 59, lon: 15.68, compulsory: true, code: '590000N0154048E' };
+  expect((await plan([], { reportingPoints: [far] })).via).toEqual([]);
+  const own = { ...far, mandatory: true };
+  expect((await plan([], { reportingPoints: [own] })).via).toEqual([own.code]);
+});
+
 test('a long flight east-west is clear as flown on the great circle', async () => {
   const from = { code: 'W', lat: 60, lon: 10, elevationFt: 0 }, to = { code: 'E', lat: 60, lon: 20, elevationFt: 0 };
   const r = box('R1', 'R', [14.5, 59.9, 15.5, 60.5]);

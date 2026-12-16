@@ -190,6 +190,8 @@ export interface AirspaceView {
   frequencies: Frequency[];
   /** A noise-sensitive area (NOISE) on a flight to or from its own aerodrome: information, not a warning. */
   advisory?: boolean;
+  /** A noise-sensitive area's rule, where it comes from ("AIP noise abatement", a field's local rule). */
+  remark?: string;
 }
 
 export interface Frequency {
@@ -209,7 +211,8 @@ export interface AerodromeInfo {
   code: string;
   /** direction null: openAIP doesn't say (most runways). */
   circuits: Array<{ runway: string; trueHeading: number | null; direction: 'LEFT' | 'RIGHT' | null }>;
-  reportingPoints: Array<{ name: string; lat: number; lon: number; compulsory: boolean }>;
+  /** mandatory: the field's own way in and out (not from openAIP), flown through however far round. */
+  reportingPoints: Array<{ name: string; lat: number; lon: number; compulsory: boolean; mandatory?: boolean }>;
 }
 
 /** The airports in a part of the map and their visual reporting points. */

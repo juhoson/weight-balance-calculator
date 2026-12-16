@@ -218,7 +218,8 @@ export async function planVfrRoute(departure: Place, arrival: Place, opts: {
 }): Promise<VfrRoutePlan> {
   const direct = distanceNm(departure.lat, departure.lon, arrival.lat, arrival.lon);
   let reporting = suggestReportingPoints(departure, arrival, opts.reportingPoints);
-  if (extraNm(departure, arrival, reporting) > Math.max(MAX_REPORTING_EXTRA.nm, direct * MAX_REPORTING_EXTRA.share)) reporting = [];
+  // Too far round: left out, except a field's own way in and out (Johannisberg's Dingtuna).
+  if (extraNm(departure, arrival, reporting) > Math.max(MAX_REPORTING_EXTRA.nm, direct * MAX_REPORTING_EXTRA.share)) reporting = reporting.filter(p => p.mandatory);
   const fixed: Place[] = [departure, ...reporting, arrival];
   const fieldFt = { departure: departure.elevationFt ?? 0, arrival: arrival.elevationFt ?? 0 };
 

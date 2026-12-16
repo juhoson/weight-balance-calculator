@@ -10,6 +10,8 @@ export interface RouteReportingPoint {
   lat: number;
   lon: number;
   compulsory: boolean;
+  /** The field's own way in and out: used however far round it is. */
+  mandatory?: boolean;
   code: string;
 }
 
@@ -60,10 +62,10 @@ async function reportingPointsOf(r: RouteWeather): Promise<RouteReportingPoint[]
 }
 
 /** A reporting point of an airport, with the code (to the second) the route goes through it by, named after it. */
-export function asRoutePoint(airport: string, p: { name: string; lat: number; lon: number; compulsory: boolean }): RouteReportingPoint {
+export function asRoutePoint(airport: string, p: { name: string; lat: number; lon: number; compulsory: boolean; mandatory?: boolean }): RouteReportingPoint {
   const code = positionCode(p.lat, p.lon, true);
   namePosition(code, p.name);
-  return { airport, name: p.name, lat: p.lat, lon: p.lon, compulsory: p.compulsory, code };
+  return { airport, name: p.name, lat: p.lat, lon: p.lon, compulsory: p.compulsory, ...(p.mandatory ? { mandatory: true } : {}), code };
 }
 
 /** Route weather for two airport codes; refetched when they change or on refresh(). */

@@ -1,5 +1,6 @@
 import { authFetch, session, type SessionUser, type UserSettings } from './session';
 import { noiseAirspaces } from '../lib/noiseAreas';
+import { localReportingPointsOf, withLocalReportingPoints } from '../lib/localReportingPoints';
 import type {
   AirframeImportRequest,
   AirframeView,
@@ -161,9 +162,10 @@ export function fetchRouteNotams(airports: string[], route: Array<{ lat: number;
   return request<NotamBulletin>(`/api/map/notams/route?airports=${encodeURIComponent(airports.join(','))}${path ? `&route=${encodeURIComponent(path)}` : ''}`);
 }
 
-/** An aerodrome's circuits and visual reporting points. Public. */
-export function fetchAerodrome(code: string): Promise<AerodromeInfo> {
-  return request<AerodromeInfo>(`/api/map/aerodrome/${encodeURIComponent(code)}`);
+/** An aerodrome's circuits and visual reporting points, with a field's own way in and out added. Public. */
+export async function fetchAerodrome(code: string): Promise<AerodromeInfo> {
+  const info = await request<AerodromeInfo>(`/api/map/aerodrome/${encodeURIComponent(code)}`);
+  return info ? withLocalReportingPoints({ ...info, code: info.code ?? code, reportingPoints: Array.isArray(info.reportingPoints) ? info.reportingPoints : [] }) : info;
 }
 
 /** An aerodrome's runways, taxiways, aprons and holding positions (OpenStreetMap). Public. */
@@ -314,9 +316,12 @@ export async function downloadEmergencyTrack(id: number, format: 'kml' | 'csv'):
 export async function fetchMapArea(south: number, west: number, north: number, east: number): Promise<MapArea> {
   const f = (n: number) => n.toFixed(2);
   const area = await request<MapArea>(`/api/map/area?${new URLSearchParams({ south: f(south), west: f(west), north: f(north), east: f(east) })}`);
+  const airports = Array.isArray(area.airports) ? area.airports : [];
+  const points = Array.isArray(area.reportingPoints) ? area.reportingPoints : [];
+  const local = localReportingPointsOf(airports.map(a => a.code)).filter(p => !points.some(q => q.airport === p.airport && q.name.toUpperCase() === p.name));
   return {
-    airports: Array.isArray(area.airports) ? area.airports : [],
-    reportingPoints: Array.isArray(area.reportingPoints) ? area.reportingPoints : [],
+    airports,
+    reportingPoints: [...points, ...local],
     complete: area.complete !== false,
     reportingPointsAvailable: !!area.reportingPointsAvailable,
   };
