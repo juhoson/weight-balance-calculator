@@ -50,6 +50,7 @@
   "scripts": {
     "start": "react-scripts start",
     "build": "react-scripts build",
+    "data:sync": "curl -fsS https://www.flightplanningtool.com/api/map/local-data | python3 -m json.tool --indent 1 --no-ensure-ascii > src/data/localData.json",
     "app:build": "PUBLIC_URL=. react-scripts build && cap sync",
     "app:ios": "npm run app:build && cap open ios",
     "app:android": "npm run app:build && cap open android",

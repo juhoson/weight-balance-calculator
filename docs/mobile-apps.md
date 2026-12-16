@@ -258,7 +258,16 @@ apps until you publish a new app version.
 1. Raise the version:
    - iOS: Xcode → target → General → *Version* (e.g. 1.1) and *Build* (+1 each upload).
    - Android: `android/app/build.gradle` → `versionName "1.1"` and `versionCode` +1 each upload.
-2. `npm run app:build` (or `app:ios` / `app:android`), then D6 → D8 and E5 → E7.
+2. `npm run data:sync`: the built-in copy of the local data from the server (see below).
+3. `npm run app:build` (or `app:ios` / `app:android`), then D6 → D8 and E5 → E7.
+
+**Data that needs no app update** (from 1.2.3): the apps fetch these from the server at start and every
+6 hours, keep the newest on the device, and use the copy built into the app only until the first fetch.
+- *Local data* (noise-sensitive areas, a field's own way in and out such as Johannisberg's via Dingtuna,
+  local circuit altitudes): edit the backend's `src/main/resources/localdata/local-data.json`, raise its
+  `version` (`2026-12-16.2`: the date, then the day's number) and deploy the backend.
+- *Sweden's obstacles* (LFV's dataset): the backend checks LFV every 6 hours and takes a new dataset
+  once it's in force. Nothing to do.
 
 Backend changes reach the apps at once, as long as they're compatible with the app versions people
 still have installed.

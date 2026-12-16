@@ -6,9 +6,11 @@ import ErrorBoundary from './components/ErrorBoundary';
 import {initAnalytics} from './lib/analytics';
 import {isNative} from './lib/native';
 import {installTileCache} from './lib/tileCache';
+import {keepDataCurrent} from './lib/keptData';
 
 initAnalytics();
 if (isNative()) installTileCache();
+keepDataCurrent();
 
 // Keeps the app and a route's map for the navigation mode without a connection (public/sw.js).
 // Not in the iOS/Android app: it carries the app itself, and lib/tileCache.ts keeps the tiles.

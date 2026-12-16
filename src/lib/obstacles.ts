@@ -1,6 +1,8 @@
 /**
  * Sweden's air navigation obstacles of 100 m (328 ft) or more: masts, wind turbines, stacks, from
- * the AIP's ENR 5.4 (LFV's AREA1 obstacle dataset; scripts/update-aip.py keeps the file current).
+ * the AIP's ENR 5.4 (LFV's AREA1 obstacle dataset). The server keeps it current from LFV (GET
+ * /api/map/sweden-obstacles), and the app keeps the newest it has fetched (refreshObstacles), so a new
+ * dataset needs no app update; the copy built into the app (scripts/update-aip.py) is for a first start offline.
  * LFV notes the set is not complete, and lower obstacles aren't in it at all.
  *
  * Thousands of them: the file loads on first use (loadObstacles), not with the app. Other countries'
@@ -8,6 +10,7 @@
  */
 import { bearingDistance, finely, offRoute } from './navigation';
 import { aipOutOfDate, airacText, type AipDates } from './aipData';
+import { fetchKept } from '../api/backend';
 
 type At = { lat: number; lon: number };
 
@@ -51,21 +54,85 @@ export const OBSTACLE_AHEAD_NM = 2;
 /** ... within this many degrees either side of the track. */
 const AHEAD_CONE_DEG = 30;
 
-let loaded: Promise<{ obstacles: Obstacle[]; dates: AipDates & { source: string } }> | null = null;
+type Loaded = { obstacles: Obstacle[]; dates: AipDates & { source: string } };
+let loaded: Promise<Loaded> | null = null;
+let fileNow: Promise<ObstacleFile> | null = null;
 
-/** The obstacles and the dataset's dates, loaded once. */
-export function loadObstacles() {
+/** Where the newest fetched copy is kept (the Cache API: too big for localStorage). */
+const KEPT_CACHE = 'kept-data-v1';
+const KEPT_URL = '/kept/sweden-obstacles.json';
+
+const isObstacleFile = (f: unknown): f is ObstacleFile => {
+  const o = f as ObstacleFile | null;
+  return !!o && typeof o === 'object' && Array.isArray(o.obstacles) && o.obstacles.length >= 1000
+    && typeof o.effective === 'string' && typeof o.checked === 'string' && typeof o.source === 'string';
+};
+/** "effective/checked", as the server tells them apart. */
+const versionOf = (f: ObstacleFile) => `${f.effective}/${f.checked}`;
+/** b is newer than a: a later dataset, or the same checked for a later cycle. */
+const isNewer = (b: ObstacleFile, a: ObstacleFile) => b.effective > a.effective || (b.effective === a.effective && b.checked > a.checked);
+
+async function keptFile(): Promise<ObstacleFile | null> {
+  if (typeof caches === 'undefined') return null;
+  try {
+    const res = await caches.match(KEPT_URL, { cacheName: KEPT_CACHE });
+    const f: unknown = res ? await res.json() : null;
+    return isObstacleFile(f) ? f : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The newest file the app has: the one built in, or one fetched since. */
+function currentFile(): Promise<ObstacleFile> {
+  if (!fileNow) {
+    fileNow = Promise.all([
+      import('../data/swedenObstacles.json').then(m => (m.default ?? m) as unknown as ObstacleFile),
+      keptFile(),
+    ]).then(([built, kept]) => (kept && isNewer(kept, built) ? kept : built));
+    fileNow.catch(() => { fileNow = null; });
+  }
+  return fileNow;
+}
+
+const toLoaded = (file: ObstacleFile): Loaded => ({
+  obstacles: file.obstacles.map(([lat, lon, topFt, heightFt, type, name, lit]) => ({ lat, lon, topFt, heightFt, type, name, lit })),
+  dates: { effective: file.effective, checked: file.checked, source: file.source },
+});
+
+/** The obstacles and the dataset's dates, loaded once (again after a newer dataset arrives). */
+export function loadObstacles(): Promise<Loaded> {
   if (!loaded) {
-    loaded = import('../data/swedenObstacles.json').then(m => {
-      const file = (m.default ?? m) as unknown as ObstacleFile;
-      return {
-        obstacles: file.obstacles.map(([lat, lon, topFt, heightFt, type, name, lit]) => ({ lat, lon, topFt, heightFt, type, name, lit })),
-        dates: { effective: file.effective, checked: file.checked, source: file.source },
-      };
-    });
+    loaded = currentFile().then(toLoaded);
     loaded.catch(() => { loaded = null; });
   }
   return loaded;
+}
+
+/** Asks the server for a newer dataset (or the same one checked for a later cycle); true when one came. */
+export async function refreshObstacles(): Promise<boolean> {
+  try {
+    const have = await currentFile();
+    const f = await fetchKept<ObstacleFile>('/api/map/sweden-obstacles', versionOf(have));
+    if (!isObstacleFile(f) || !isNewer(f, have)) return false;
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(KEPT_CACHE);
+        await cache.put(KEPT_URL, new Response(JSON.stringify(f), { headers: { 'Content-Type': 'application/json' } }));
+      } catch { /* this session only */ }
+    }
+    fileNow = Promise.resolve(f);
+    loaded = Promise.resolve(toLoaded(f));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Test hook: forget what was loaded. */
+export function resetObstacles(): void {
+  loaded = null;
+  fileNow = null;
 }
 
 export const obstaclesOutOfDate = (d: AipDates, now = Date.now()) => aipOutOfDate(d, now);

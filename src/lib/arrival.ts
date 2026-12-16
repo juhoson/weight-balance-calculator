@@ -10,6 +10,7 @@ import type { AirportInfo, AirspaceView, Metar, Runway } from '../types/route';
 import { type AirportLayout, layoutRunway, runwayEnds as layoutRunwayEnds } from './airportLayout';
 import { airspacesHere } from './navigation';
 import { courseDeg, distanceNm } from './openMeteo';
+import { localData, type LocalCircuit } from './localData';
 import { runwayWinds, seasonalRunways } from './wind';
 
 type At = { lat: number; lon: number };
@@ -50,19 +51,8 @@ export interface ArrivalPlan {
 const CIRCUIT_WIDTH_NM = 0.8;
 const FINAL_NM = 1;
 
-/**
- * Fields' own circuits where the app knows them (openAIP has only the side): the circuit altitude
- * (ft AMSL), and where it differs from a light aircraft's, its width and final. joinNearest: joined
- * at the start of the downwind or on base, whichever the way in reaches first, not by the 45° join
- * from outside the circuit (Johannisberg's would be over Enhagen or Barkarö).
- */
-interface LocalCircuit { altitudeFt: number; widthNm?: number; finalNm?: number; joinNearest?: boolean }
-const LOCAL_CIRCUITS: Record<string, LocalCircuit> = {
-  // A pilot's word (16 Dec 2026): 700 ft, flown north of Enhagen; in from the west south of Örtagården.
-  ESSX: { altitudeFt: 700, widthNm: 0.4, finalNm: 0.5, joinNearest: true },
-  ESOW: { altitudeFt: 1000 },
-};
-const localCircuit = (code: string | null | undefined): LocalCircuit | null => LOCAL_CIRCUITS[(code ?? '').toUpperCase()] ?? null;
+/** Fields' own circuits where the app knows them (openAIP has only the side), from its local data. */
+const localCircuit = (code: string | null | undefined): LocalCircuit | null => localData().circuits[(code ?? '').toUpperCase()] ?? null;
 
 /** The circuit altitude, ft AMSL: the field's own where known (known), else the standard height over it. */
 export function circuitAltitude(field: { code?: string | null; elevationFt?: number | null }): { ft: number; known: boolean } {
@@ -166,10 +156,11 @@ export function arrivalPlan(arr: AirportInfo, landing: LandingRunway, opts: {
   const finalStart = ahead(thr, back, own?.finalNm ?? FINAL_NM);
   const base = ahead(finalStart, out, width);
   const sideWord = side === 'LEFT' ? 'left' : 'right';
-  if (own?.joinNearest && opts.inbound) {
+  const inbound = opts.inbound;
+  if (own?.joinNearest && inbound) {
     // Onto the downwind where it starts (abeam the far end of the runway and on) or onto base.
     const downwindStart = ahead(ahead(ahead(thr, h, lengthNm), h, UPWIND_NM), out, width);
-    const nm = (p: At) => distanceNm(p.lat, p.lon, opts.inbound!.lat, opts.inbound!.lon);
+    const nm = (p: At) => distanceNm(p.lat, p.lon, inbound.lat, inbound.lon);
     const points: ArrivalPoint[] = nm(base) < nm(downwindStart)
       ? [{ ...base, label: `Join ${sideWord} base ${rwy}` }]
       : [{ ...downwindStart, label: `Join ${sideWord} downwind ${rwy}` }, { ...midDownwind, label: `Downwind ${rwy}` }, { ...base, label: `Base ${rwy}` }];

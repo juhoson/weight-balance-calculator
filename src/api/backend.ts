@@ -162,6 +162,17 @@ export function fetchRouteNotams(airports: string[], route: Array<{ lat: number;
   return request<NotamBulletin>(`/api/map/notams/route?airports=${encodeURIComponent(airports.join(','))}${path ? `&route=${encodeURIComponent(path)}` : ''}`);
 }
 
+/**
+ * Data the app keeps a copy of (local data, Sweden's obstacles), asked for with the version it has:
+ * null when that's still the newest (204), else the file. Public; not through the route-data cache.
+ */
+export async function fetchKept<T>(path: string, have: string): Promise<T | null> {
+  const res = await fetch(`${API_BASE}${path}?${new URLSearchParams({ have })}`);
+  if (res.status === 204) return null;
+  if (!res.ok) throw new ApiError(res.status, `Could not load ${path}`, null);
+  return (await res.json()) as T;
+}
+
 /** An aerodrome's circuits and visual reporting points, with a field's own way in and out added. Public. */
 export async function fetchAerodrome(code: string): Promise<AerodromeInfo> {
   const info = await request<AerodromeInfo>(`/api/map/aerodrome/${encodeURIComponent(code)}`);
