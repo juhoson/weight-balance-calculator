@@ -216,6 +216,13 @@ const RouteSection: React.FC<RouteSectionProps> = ({
         {locationError && <span className="text-red-600">{locationError}</span>}
       </div>
 
+      {(!route.from || !route.to) && !weather.loading && !weather.error && (
+        <p className="rounded-md border border-dashed border-border p-3 text-sm text-muted-foreground" data-testid="route-empty-hint">
+          Plan a route first: pick a departure and an arrival (or tap <strong>Nearest airport</strong>) to see their weather,
+          the NOTAMs and airspace along the way, and the route on the map.
+        </p>
+      )}
+
       {data && (
         isLocal
           ? <p className="text-sm">Local flight from <strong>{data.departure.code}</strong>.</p>

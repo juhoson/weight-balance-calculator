@@ -695,3 +695,14 @@ describe('the aircraft when the account changes', () => {
     expect(warning()).toHaveTextContent(/Cessna 172S Skyhawk SP/);
   });
 });
+
+describe('before a route is planned', () => {
+  it('points to planning one: in the route step, by navigation, and on the last step', async () => {
+    render(<WeightBalanceCalculator />);
+    expect(await screen.findByTestId('route-empty-hint')).toHaveTextContent(/Plan a route first/);
+    expect(screen.getByTestId('nav-plan-route-hint')).toHaveTextContent(/pick a departure and an arrival/);
+    expect(screen.getByText('Needs an account: sign in to use it.')).toBeInTheDocument();
+    expect(within(screen.getByTestId('final-plan-route-hint')).getByRole('button', { name: 'Plan a route' })).toBeInTheDocument();
+    expect(mockedRoute).not.toHaveBeenCalled();
+  });
+});

@@ -1321,8 +1321,14 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
                 <Navigation className="mr-1 h-4 w-4"/> {hasRoute ? 'Navigation mode' : 'Navigate without a route'}
               </Button>
               {userId !== null && <React.Suspense fallback={null}><MyFlightsButton/></React.Suspense>}
-              {userId === null && <span className="text-xs text-muted-foreground">Sign in to use it.</span>}
+              {userId === null && <span className="text-xs text-muted-foreground">Needs an account: sign in to use it.</span>}
             </div>
+            {!hasRoute && (
+              <p className="text-xs text-muted-foreground" data-testid="nav-plan-route-hint">
+                Plan a route first to fly it with navigation: pick a departure and an arrival above. Without one, navigation shows
+                the map around you.
+              </p>
+            )}
             <About id="route.navigation" label="About navigation mode"><p>
               {hasRoute
                 ? <>VFR navigation aid (beta): the route on a moving map with GPS, the airspace you&apos;re in, the frequencies along
@@ -1434,6 +1440,12 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
             </div>
           </Section>
 
+          {!hasRoute && (
+            <p className={cn('text-sm text-muted-foreground lg:hidden', onStep(4))} data-testid="final-plan-route-hint">
+              No route yet: weather, NOTAMs and navigation along a route need one.{' '}
+              <button type="button" className="font-semibold text-primary underline" onClick={() => goToStep(2)}>Plan a route</button>
+            </p>
+          )}
           <div className={onStep(4)}><SafetyDisclaimer/></div>
         </div>
 
@@ -1454,7 +1466,8 @@ const WeightBalanceCalculator: React.FC<WeightBalanceCalculatorProps> = ({prefer
       </form>
 
       {/* Outside the steps: shown over everything whichever step is on screen. */}
-      <AuthDialog open={signInForNav} onOpenChange={setSignInForNav}/>
+      <AuthDialog open={signInForNav} onOpenChange={setSignInForNav}
+        reason="Navigation mode needs an account: sign in, or create one (free), and it starts straight away."/>
       {resumeNav && !navigating && (
         <React.Suspense fallback={null}>
           <NavigationMode {...resumeNav} resumed={resumeNav} signedIn={userId !== null} onClose={() => setResumeNav(null)}/>

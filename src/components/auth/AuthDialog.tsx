@@ -16,6 +16,8 @@ interface AuthDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialMode?: Mode;
+  /** Why sign-in is asked for here, shown in place of the usual line (e.g. navigation mode needs an account). */
+  reason?: string;
 }
 
 function Field({ id, label, ...props }: { id: string; label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
@@ -28,7 +30,7 @@ function Field({ id, label, ...props }: { id: string; label: string } & React.In
 }
 
 /** Sign in or create an account. Closes itself on success. */
-const AuthDialog: React.FC<AuthDialogProps> = ({ open, onOpenChange, initialMode = 'signIn' }) => {
+const AuthDialog: React.FC<AuthDialogProps> = ({ open, onOpenChange, initialMode = 'signIn', reason }) => {
   const [mode, setMode] = React.useState<Mode>(initialMode);
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
@@ -135,7 +137,7 @@ const AuthDialog: React.FC<AuthDialogProps> = ({ open, onOpenChange, initialMode
           <DialogDescription>
             {register
               ? 'An account lets you add your own aircraft and use them on any device.'
-              : 'Sign in to add aircraft and see your own aircraft in the calculator.'}
+              : reason ?? 'Sign in to add aircraft and see your own aircraft in the calculator.'}
           </DialogDescription>
         </DialogHeader>
         <AppleSignInButton onSuccess={() => onOpenChange(false)} onError={setError}/>
