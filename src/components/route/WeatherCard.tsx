@@ -1,4 +1,5 @@
 import React from 'react';
+import { altimeterSetting, altimeterText } from '../../lib/altimeter';
 import { AlertTriangle, ChevronDown, Code, ExternalLink, FileWarning, Wind } from 'lucide-react';
 import type { AirportInfo, FlightCategory, RoutePoint } from '../../types/route';
 import { runwayWinds, seasonalRunways } from '../../lib/wind';
@@ -116,7 +117,7 @@ const WeatherCard: React.FC<WeatherCardProps> = ({ point, airport, maxCrosswindK
           <span className="font-medium">{windText(metar)}</span>
           {' · '}{visibility(metar.visibilityM)}
           {' · '}{metar.ceilingFt === null ? 'no ceiling' : `ceiling ${metar.ceilingFt} ft`}
-          {' · '}QNH {metar.qnhHpa ? Math.round(metar.qnhHpa) : '–'}
+          {' · '}{altimeterText(metar)}
         </p>
       ) : (
         <p className="text-muted-foreground">{station ? `No current report from ${station.code}.` : 'No reporting station nearby.'}</p>
@@ -188,8 +189,8 @@ const WeatherCard: React.FC<WeatherCardProps> = ({ point, airport, maxCrosswindK
               </dd></div>
               <div><dt className="text-xs text-muted-foreground">Visibility</dt><dd className="font-medium tabular-nums">{visibility(metar.visibilityM)}</dd></div>
               <div><dt className="text-xs text-muted-foreground">Ceiling</dt><dd className="font-medium tabular-nums">{metar.ceilingFt === null ? 'None' : `${metar.ceilingFt} ft`}</dd></div>
-              <div><dt className="text-xs text-muted-foreground">Temp / QNH</dt><dd className="font-medium tabular-nums">
-                {metar.tempC ?? '–'}°/{metar.dewpointC ?? '–'}° · {metar.qnhHpa ? Math.round(metar.qnhHpa) : '–'}
+              <div><dt className="text-xs text-muted-foreground">Temp / {altimeterSetting(metar)?.label ?? 'QNH'}</dt><dd className="font-medium tabular-nums">
+                {metar.tempC ?? '–'}°/{metar.dewpointC ?? '–'}° · {altimeterSetting(metar)?.value ?? '–'}{altimeterSetting(metar)?.unit === 'inHg' ? ' inHg' : ''}
               </dd></div>
             </dl>
 

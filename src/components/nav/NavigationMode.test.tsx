@@ -619,6 +619,26 @@ test('in flight: fuel against the reserve, and the arrival QNH on the way down',
   expect(screen.queryByRole('status', { name: 'Set QNH' })).toBeNull();
 });
 
+test('the altimeter setting in inHg where the METAR gives it so (the US), not a QNH', async () => {
+  localStorage.clear();
+  let tick: PositionCallback = () => undefined;
+  const watchPosition = jest.fn((ok: PositionCallback) => { tick = ok; return 1; });
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { watchPosition, clearWatch: jest.fn() } });
+  const withAltimeter = { ...trip, points: [{ role: 'ARRIVAL', airportCode: 'ESSB', alongTrackNm: 42, station: null, taf: null,
+    metar: { station: 'KLGA', raw: 'KLGA 200051Z 31012KT 10SM FEW250 M03/M14 A3021 RMK AO2', observedAt: '2026-11-28T10:20:00Z', qnhHpa: 1023 } }] } as unknown as RouteWeather;
+  await settled(<NavigationMode trip={withAltimeter} airspaces={[]} reportingPoints={[]} swedenControl={[]} bestGlideKt={73}
+    cruiseKt={110} cruiseAltFt={3500} signedIn onClose={jest.fn()}/>);
+  fireEvent.click(screen.getByRole('button', { name: 'Start with GPS' }));
+  await waitFor(() => expect(watchPosition).toHaveBeenCalled());
+  const at = (i: number) => act(() => tick({ timestamp: 1_000_000 + i * 10_000,
+    coords: { latitude: 59.437 - i * 0.004, longitude: 17.94, altitude: 900 - i * 100, speed: 50, heading: 180, accuracy: 8 } } as GeolocationPosition));
+  for (let i = 0; i < 4; i++) at(i);
+  const set = await screen.findByRole('status', { name: 'Set altimeter' });
+  expect(set).toHaveTextContent('SET ALTIMETER 30.21 inHg');
+  expect(set).not.toHaveTextContent('QNH');
+});
+
+
 test('on final: the arrival METAR wind on the runway', async () => {
   localStorage.clear();
   let tick: PositionCallback = () => undefined;

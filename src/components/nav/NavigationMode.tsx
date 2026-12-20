@@ -75,6 +75,7 @@ import { distanceNm, type Forecast, forecastAt, fromOf, snowNow, speedOf, type W
 import { CAUTION_AGL_FT, groundEstimate, LOW_AGL_FT } from '../../lib/heightAboveGround';
 import { flightEnded } from '../../lib/feedbackPrompt';
 import { terrainProfile, type TerrainPoint } from '../../lib/terrainProfile';
+import { altimeterSetting } from '../../lib/altimeter';
 import { alongRunway, endAlong, type HorizonRunway, horizonRunwayOf, runwayAxis, runwayPicture, touchdownZoneEndM, WIND_SHOWN_KT } from '../../lib/horizonRunway';
 import { flightDirector, verticalPlan } from '../../lib/flightDirector';
 import { fetchTerrain, glideArea, NEAR_FIELD_NM, type GlideInput, headingFor, reachesField, terrainAlert, terrainAt, type TerrainGrid, terrainGridFor, turnTo } from '../../lib/glide';
@@ -1462,8 +1463,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   const etaAt = fix && toGoNm != null && fix.speedKt != null && fix.speedKt > 30 ? fix.at + (toGoNm / fix.speedKt) * 3_600_000 : null;
   const daylight = fix ? daylightWarning(fix.at, etaAt, trip ? trip.arrival : fix) : null;
   const [daylightSeen, setDaylightSeen] = React.useState<string | null>(null);
-  // Descending to the arrival: its QNH from the METAR, to set.
-  const qnhDue = !!fix && !!trip && arrivalMetar?.qnhHpa != null && (fix.vsFpm ?? 0) < -300
+  // Descending to the arrival: its altimeter setting from the METAR (QNH, or inHg in the US), to set.
+  const qnhDue = !!fix && !!trip && altimeterSetting(arrivalMetar) != null && (fix.vsFpm ?? 0) < -300
     && distanceNm(fix.lat, fix.lon, trip.arrival.lat, trip.arrival.lon) <= QNH_NM;
   const [qnhSet, setQnhSet] = React.useState(false);
   // On final for the planned runway: the arrival's METAR wind on it.
@@ -1475,7 +1476,7 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   // (the cleared runway may not be the wind's) and on the way in.
   const departureMetar = trip?.points?.find(p => p.role === 'DEPARTURE')?.metar ?? null;
   // Before the takeoff: the departure's QNH (its own METAR's, or the nearest station's), to set.
-  const departureQnhDue = !!fix && departureMetar?.qnhHpa != null && (blockLog.phase === 'parked' || blockLog.phase === 'taxi-out');
+  const departureQnhDue = !!fix && altimeterSetting(departureMetar) != null && (blockLog.phase === 'parked' || blockLog.phase === 'taxi-out');
   const [departureQnhSet, setDepartureQnhSet] = React.useState(false);
   const ageOf = (m: typeof arrivalMetar) => (m?.observedAt && fix ? (fix.at - Date.parse(m.observedAt)) / 60_000 : null);
   const departureWind = (runway: string) => {
@@ -2263,9 +2264,9 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
           [qnhDue && !qnhSet ? arrivalMetar : null, () => setQnhSet(true)],
           [departureQnhDue && !departureQnhSet ? departureMetar : null, () => setDepartureQnhSet(true)],
         ] as const).map(([m, set]) => m && (
-          <div key={m === arrivalMetar ? 'arrival' : 'departure'} role="status" aria-label="Set QNH" data-testid="set-qnh"
+          <div key={m === arrivalMetar ? 'arrival' : 'departure'} role="status" aria-label={`Set ${altimeterSetting(m)?.label === 'Altimeter' ? 'altimeter' : 'QNH'}`} data-testid="set-qnh"
             className="order-2 flex flex-wrap items-center gap-x-2 bg-slate-700 px-3 py-1 text-sm">
-            <span className="font-bold tabular-nums">SET QNH {m.qnhHpa}</span>
+            <span className="font-bold tabular-nums">SET {altimeterSetting(m)?.label.toUpperCase()} {altimeterSetting(m)?.value}{altimeterSetting(m)?.unit === 'inHg' ? ' inHg' : ''}</span>
             <span className="text-xs text-slate-300">{m.station} METAR{m.observedAt ? ` ${new Date(m.observedAt).toISOString().slice(11, 16)}Z` : ''}</span>
             <button type="button" className="ml-auto rounded bg-slate-600 px-2 py-0.5 text-xs font-semibold" onClick={set}>Set</button>
           </div>
