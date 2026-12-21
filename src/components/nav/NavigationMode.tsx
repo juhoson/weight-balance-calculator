@@ -3,7 +3,7 @@ import { noiseLayer } from '../route/noiseLayer';
 import { useTheme } from '../../context/theme-provider';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Signpost, Timer, TriangleAlert, Users, VolumeX, X } from 'lucide-react';
+import { Cloud, CloudAlert, CloudDownload, CloudOff, Crosshair, FlaskConical, Layers, Navigation, Plane, Play, Radio, Signpost, Timer, TriangleAlert, Users, Volume2, VolumeX, X } from 'lucide-react';
 import {
   acceptNavTerms, AIRSPACE_TILE_URL, airspacesFetchedAt as fetchedAtOf, ApiError, BASEMAP_TILE_URL, endEmergencyTrack, fetchAirportsAlong,
   fetchMapArea, fetchMapStatus, fetchTraffic, type MapStatus, saveTrack, sendEmergencyBatch, startEmergencyTrack,
@@ -1894,7 +1894,8 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
   if (switchTanks) spoken.push({ key: `tanks:${tankSwitchedAt ?? 0}`, message: [fuel?.pumpForSwitch ? 'pump-on-switch-tanks' : 'switch-tanks'] });
   if (pumpOffDue) spoken.push({ key: `pump:${tankSwitchedAt ?? 0}`, message: ['pump-off'] });
   if (daylight && daylight.kind !== daylightSeen) spoken.push({ key: `daylight:${daylight.kind}`, message: [daylight.kind === 'late' ? 'daylight-late' : 'daylight-soon'] });
-  if (qnhDue && !qnhSet && arrivalMetar?.qnhHpa != null) spoken.push({ key: 'qnh', message: ['set-qnh', ...digitClips(arrivalMetar.qnhHpa)] });
+  // Spoken as a QNH in hPa only: an altimeter setting in inHg (the US) is shown, not said in hPa.
+  if (qnhDue && !qnhSet && arrivalMetar?.qnhHpa != null && altimeterSetting(arrivalMetar)?.unit === 'hPa') spoken.push({ key: 'qnh', message: ['set-qnh', ...digitClips(arrivalMetar.qnhHpa)] });
   if (filedPlan && (blockLog.phase === 'taxi-in' || blockLog.phase === 'on-block')) spoken.push({ key: 'close-flight-plan', message: ['close-flight-plan'] });
   const spokenKeys = spoken.map(x => x.key).join('|');
   const said = React.useRef<Set<string>>(new Set());
@@ -2846,13 +2847,19 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                 )}
                 {/* With the horizon the main view it only turns the inset map: in the options there. */}
                 {!horizonMain && trackButton}
+                {/* Spoken warnings on and off in one tap, in view all the flight (the banners stay either way). */}
+                <button type="button" aria-pressed={!voiceOn} aria-label={voiceOn ? 'Mute spoken warnings' : 'Spoken warnings muted: tap to turn them on'}
+                  title={voiceOn ? 'Mute the spoken warnings (they still show)' : 'Spoken warnings are muted: tap to turn them on'}
+                  onClick={toggleVoice} data-testid="mute"
+                  className={`rounded-md px-2 py-1.5 shadow-lg ${rows ? 'min-h-[40px]' : ''} flex min-w-[40px] items-center justify-center ${voiceOn ? 'bg-slate-900/85 text-slate-300' : 'bg-amber-500 text-slate-950'}`}>
+                  {voiceOn ? <Volume2 className="h-4 w-4"/> : <VolumeX className="h-4 w-4"/>}
+                </button>
                 <button type="button" aria-expanded={menuOpen} aria-controls="nav-map-menu"
-                  aria-label={`Map and display options${voiceOn ? '' : ' (spoken warnings off)'}`}
-                  title={menuOpen ? 'Hide the options' : `Show the options${voiceOn ? '' : ' (spoken warnings are off)'}`}
+                  aria-label="Map and display options"
+                  title={menuOpen ? 'Hide the options' : 'Show the options'}
                   onClick={() => { if (horizonMain) setHorizonMenuOpen(o => !o); else toggleMapMenu(); }}
                   className={`${look(false)} flex min-w-[40px] items-center justify-center gap-1`}>
                   {menuOpen ? <X className="h-4 w-4"/> : <Layers className="h-4 w-4"/>}
-                  {!voiceOn && <VolumeX className="h-4 w-4 text-amber-400"/>}
                 </button>
               </div>
               {menuOpen && (
@@ -2864,7 +2871,6 @@ const NavigationMode: React.FC<NavigationModeProps> = ({
                   {button('OBS', showObstacle, toggleObstacle, 'Obstacles (Sweden: 100 m or more, AIP ENR 5.4; elsewhere openAIP, unofficial)', undefined, 'Obstacles')}
                   {button('TFC', showTraffic, toggleTraffic, 'Traffic: aircraft sending ADS-B (online)', undefined, 'Traffic')}
                   {profileFits && button('PRF', showProfile, toggleProfile, 'The route from the side along the bottom: terrain, cloud, the planned path and where you are', undefined, 'Profile')}
-                  {button('VOX', voiceOn, toggleVoice, 'Spoken warnings (traffic, terrain, airspace, fuel…)', undefined, 'Voice')}
                   {button('NGT', night, cycleNight,
                     'Night colours: a dark map. Auto: after sunset where you are. Tap for auto → on → off.',
                     `Night colours: ${nightSetting}`, nightSetting === 'auto' ? 'Auto' : nightSetting === 'on' ? 'On' : 'Off')}

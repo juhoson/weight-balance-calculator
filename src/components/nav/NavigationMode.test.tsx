@@ -741,16 +741,22 @@ test('the map in the inset turns with the track too, and north up stays north up
   }
 });
 
-test('the options: hidden and shown with one button (remembered), track up always there, and VOX off marked', async () => {
+test('the options: hidden and shown with one button (remembered), track up always there, and mute beside them', async () => {
   await open();
   fireEvent.click(screen.getByRole('button', { name: 'Demo flight' }));
   const menu = await screen.findByRole('button', { name: 'Map and display options' });
   expect(menu).toHaveAttribute('aria-expanded', 'true'); // a wide screen
-  fireEvent.click(screen.getByRole('button', { name: 'VOX' }));
+  const mute = screen.getByRole('button', { name: 'Mute spoken warnings' });
+  expect(mute).toHaveAttribute('aria-pressed', 'false');
   fireEvent.click(menu);
   expect(screen.queryByRole('button', { name: 'VRP' })).toBeNull();
   expect(screen.getByRole('button', { name: 'TRK↑' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Map and display options (spoken warnings off)' })).toHaveAttribute('aria-expanded', 'false');
+  expect(menu).toHaveAttribute('aria-expanded', 'false');
+  // Muted in one tap with the options closed, and on again the same way.
+  fireEvent.click(mute);
+  expect(screen.getByRole('button', { name: 'Spoken warnings muted: tap to turn them on' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByTestId('mute'));
+  expect(screen.getByRole('button', { name: 'Mute spoken warnings' })).toHaveAttribute('aria-pressed', 'false');
   expect(localStorage.getItem('nav.menuOpen')).toBe('no');
 });
 
